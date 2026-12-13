@@ -3007,6 +3007,86 @@ requestAnimationFrame(tick);
   window.addEventListener('blur',leave);
   document.addEventListener('scroll',()=>{if(tgt)leave()},true);
 })();
+/* ---------- auto save: the whole project (every sequence + the media files) is kept in this browser ---------- */
+(function autoSave(){
+  const DBN='katwai-autosave',VER=1;let idb=null,last='',busy=false,stored=new Set(),failed=new Set(),ready=false;
+  const st=document.createElement('style');
+  st.textContent=`#asv{font-size:12px;min-height:32px;padding:0 10px;border-radius:99px;white-space:nowrap;opacity:.85}#asv.err{color:#ffb4b4;border-color:#ff6b6b}
+#asvPop{position:fixed;z-index:70;width:min(300px,92vw);padding:12px;border-radius:14px;background:var(--pn);border:1px solid var(--ln);box-shadow:0 12px 32px rgba(0,0,0,.5);font-size:13px}#asvPop[hidden]{display:none}
+#asvPop p{margin:0 0 10px;line-height:1.5;color:var(--mu)}#asvPop .acts{display:flex;gap:6px;flex-wrap:wrap}`;
+  document.head.appendChild(st);
+  const ex=document.querySelector('header .pri[data-act="export"]');
+  const b=document.createElement('button');b.id='asv';b.type='button';b.textContent='💾 …';b.title='บันทึกอัตโนมัติ: งานของคุณเก็บไว้ในเบราว์เซอร์เครื่องนี้';
+  if(ex)ex.before(b);else document.querySelector('header').append(b);
+  const pop=document.createElement('div');pop.id='asvPop';pop.hidden=true;pop.setAttribute('role','dialog');pop.setAttribute('aria-label','บันทึกอัตโนมัติ');
+  pop.innerHTML=`<p id="asvMsg"></p><div class="acts"><button id="asvNow" class="pri">บันทึกตอนนี้</button><button id="asvNew">เริ่มงานใหม่</button><button id="asvX">ปิด</button></div>`;
+  document.body.appendChild(pop);
+  const setStat=(txt,err,msg)=>{b.textContent=txt;b.classList.toggle('err',!!err);if(msg)b.dataset.msg=msg};
+  const hhmm=()=>new Date().toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit'});
+
+  function open(){return new Promise((res,rej)=>{let r;try{r=indexedDB.open(DBN,VER)}catch(e){return rej(e)}
+    r.onupgradeneeded=()=>{const d=r.result;if(!d.objectStoreNames.contains('media'))d.createObjectStore('media');if(!d.objectStoreNames.contains('proj'))d.createObjectStore('proj')};
+    r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
+  const tx=(store,mode,fn)=>new Promise((res,rej)=>{const t_=idb.transaction(store,mode),s=t_.objectStore(store);let out;const q=fn(s);if(q)q.onsuccess=()=>{out=q.result};t_.oncomplete=()=>res(out);t_.onerror=t_.onabort=()=>rej(t_.error)});
+  const plain=(k,v)=>{if(k&&k[0]==='_')return undefined;if(v&&typeof v==='object'&&!Array.isArray(v)){const p=Object.getPrototypeOf(v);if(p!==Object.prototype&&p!==null)return undefined}return v};
+  const mediaMeta=m=>JSON.parse(JSON.stringify(m,(k,v)=>k==='url'||k==='img'||k==='frames'||k==='el'?undefined:plain(k,v)));
+  function state(){seqSave();return JSON.stringify({v:1,cur:SEQ.cur,n:SEQ.n,uid,q,seqs:SEQ.list.map(x=>({id:x.id,name:x.name,ratio:x.ratio,t:x.t,pps:x.pps,S:x.S})),media:MEDIA.map(mediaMeta)},plain)}
+
+  async function save(force){
+    if(!idb||busy||!ready)return;if(isSample&&!MEDIA.length)return;
+    const s=state();if(!force&&s===last&&MEDIA.every(m=>stored.has(m.id)||failed.has(m.id)))return;
+    busy=true;setStat('💾 กำลังบันทึก…');
+    try{
+      for(const m of MEDIA){if(stored.has(m.id)||failed.has(m.id))continue;
+        try{const blob=await (await fetch(m.url)).blob();await tx('media','readwrite',s_=>s_.put(blob,m.id));stored.add(m.id)}
+        catch(e){if(e&&e.name==='QuotaExceededError')throw e;failed.add(m.id)}}
+      await tx('proj','readwrite',s_=>s_.put(s,'cur'));last=s;
+      /* drop files no longer in the project */
+      const keys=await tx('media','readonly',s_=>s_.getAllKeys());const live=new Set(MEDIA.map(m=>m.id));
+      const dead=(keys||[]).filter(k=>!live.has(k));if(dead.length)await tx('media','readwrite',s_=>{dead.forEach(k=>s_.delete(k))});dead.forEach(k=>stored.delete(k));
+      setStat('💾 บันทึกแล้ว '+hhmm(),false,failed.size?`บันทึกงานแล้ว แต่เก็บไฟล์ ${failed.size} ไฟล์ไม่ได้ (เปิดใหม่อาจต้องนำเข้าไฟล์นั้นอีกครั้ง)`:'');
+    }catch(e){const q_=e&&e.name==='QuotaExceededError';setStat(q_?'💾 พื้นที่เต็ม':'💾 บันทึกไม่สำเร็จ',true,q_?'พื้นที่เก็บในเบราว์เซอร์เต็ม ลบคลิปที่ไม่ใช้ออกจากโปรเจกต์ หรือเคลียร์พื้นที่เครื่อง':'บันทึกไม่สำเร็จ จะลองใหม่อัตโนมัติ')}
+    finally{busy=false}}
+
+  async function restore(){
+    const raw=await tx('proj','readonly',s_=>s_.get('cur'));if(!raw)return false;let P;try{P=JSON.parse(raw)}catch(_){return false}
+    if(!P.seqs||!P.seqs.length)return false;
+    setStat('💾 กำลังกู้คืน…');
+    const miss=[];
+    for(const meta of P.media||[]){if(M(meta.id))continue;let blob=null;try{blob=await tx('media','readonly',s_=>s_.get(meta.id))}catch(_){}
+      const m=Object.assign({},meta);if(blob){m.url=URL.createObjectURL(blob);stored.add(m.id)}else{miss.push(m.name);failed.add(m.id);m.url=''}
+      if(m.kind==='image'&&m.url){try{m.img=await loadImg(m.url);if(blob&&blob.type&&/gif|webp|png/.test(blob.type))await decodeAnim(m,blob)}catch(_){}}
+      MEDIA.push(m)}
+    if(typeof P.uid==='number'&&P.uid>uid)uid=P.uid;
+    SEQ.list=P.seqs.map(x=>({id:x.id,name:x.name,S:x.S,ratio:x.ratio,t:x.t||0,pps:x.pps,U:[],R:[]}));SEQ.n=P.n||SEQ.list.length;
+    if(isSample){isSample=false;const n=$('#sampleNote');if(n)n.remove()}
+    if(P.q&&P.q!==q){q=P.q;const qs=$('#qual');if(qs)qs.value=String(q)}
+    seqLoad(Math.min(P.cur||0,SEQ.list.length-1));renderMedia();
+    last=state();
+    toast(miss.length?`กู้คืนงานล่าสุดแล้ว — แต่ไม่พบไฟล์ ${miss.length} ไฟล์ (${miss.slice(0,2).join(', ')}) ให้นำเข้าใหม่`:`กู้คืนงานล่าสุดแล้ว (${SEQ.list.length} Sequence)`);
+    return true}
+
+  b.addEventListener('click',()=>{const r=b.getBoundingClientRect();pop.style.top=(r.bottom+8)+'px';pop.style.left=Math.max(8,Math.min(innerWidth-310,r.right-300))+'px';
+    $('#asvMsg').textContent=(b.dataset.msg||'')+(b.dataset.msg?' · ':'')+(idb?'งานทุก Sequence และไฟล์คลิปถูกบันทึกในเบราว์เซอร์เครื่องนี้อัตโนมัติทุกไม่กี่วินาที ปิดหรือรีเฟรชหน้าแล้วเปิดใหม่ งานจะกลับมาเหมือนเดิม':'เบราว์เซอร์นี้ไม่อนุญาตให้เก็บข้อมูล บันทึกอัตโนมัติจึงใช้ไม่ได้');
+    const nb=$('#asvNew');nb.dataset.ok='';nb.textContent='เริ่มงานใหม่';pop.hidden=!pop.hidden});
+  $('#asvX').onclick=()=>{pop.hidden=true};
+  $('#asvNow').onclick=async()=>{await save(true);pop.hidden=true;if(!b.classList.contains('err'))toast('บันทึกแล้ว')};
+  $('#asvNew').onclick=async()=>{const nb=$('#asvNew');if(nb.dataset.ok!=='1'){nb.dataset.ok='1';nb.textContent='ยืนยัน: ลบงานที่บันทึกแล้วเริ่มใหม่';return}
+    try{if(idb){await tx('proj','readwrite',s_=>s_.clear());await tx('media','readwrite',s_=>s_.clear())}}catch(_){}
+    location.reload()};
+  document.addEventListener('pointerdown',e=>{if(!pop.hidden&&!pop.contains(e.target)&&e.target!==b)pop.hidden=true},true);
+
+  (async()=>{
+    try{idb=await open()}catch(_){idb=null}
+    if(!idb){setStat('💾 ปิดอยู่',true,'เบราว์เซอร์นี้ไม่อนุญาตให้เก็บข้อมูล');return}
+    try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{})}catch(_){}
+    let ok=false;try{ok=await restore()}catch(e){toast('กู้คืนงานไม่สำเร็จ')}
+    ready=true;setStat(ok?'💾 บันทึกแล้ว '+hhmm():'💾 บันทึกอัตโนมัติ');
+    setInterval(()=>{if(!exporting&&!playing)save(false)},3000);
+    addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')save(false)});
+    addEventListener('pagehide',()=>save(false));
+  })();
+})();
 
 /* ===== web edition UI ===== */
 /* Web edition: UI changes on top of the editor (inlined inside the editor's block, so it can reach its state). */
