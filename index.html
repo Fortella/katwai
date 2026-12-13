@@ -1139,6 +1139,51 @@ function tlFit(){const x=document.querySelector('.tlx'),hd=document.querySelecto
   if(window.ResizeObserver)new ResizeObserver(tlFit).observe(x);
   addEventListener('resize',()=>{if(TLH.big)renderTL();else tlFit()});
 })();
+/* ---------- sequences: several timelines in one project (like Premiere Pro) ---------- */
+const SEQ={list:[{id:'q1',name:'Sequence 1'}],cur:0,n:1};
+function seqSave(){const q=SEQ.list[SEQ.cur];q.S=S;q.ratio=ratio;q.U=[...U];q.R=[...R];q.t=t;q.pps=pps}
+function seqLoad(i){const q=SEQ.list[i];SEQ.cur=i;S=q.S||{clips:[],texts:[],audios:[],stickers:[]};S.stickers=S.stickers||[];
+  if(q.ratio&&RAT[q.ratio]&&q.ratio!==ratio){ratio=q.ratio;const rs=$('#ratio');if(rs)rs.value=ratio}
+  U.splice(0,U.length,...(q.U||[]));R.splice(0,R.length,...(q.R||[]));t=q.t||0;if(q.pps)pps=q.pps;
+  sel=null;MS.clear();setSize();after();updUR();renderSeq()}
+function seqSwitch(i){if(i===SEQ.cur||!SEQ.list[i])return;if(playing)pause();seqSave();seqLoad(i)}
+/* a deep copy of a timeline whose items get fresh ids, so the two copies never share playback state */
+function seqClone(src){const c=JSON.parse(JSON.stringify(src,(k,v)=>k[0]==='_'?undefined:v));for(const L of['clips','texts','audios','stickers'])(c[L]=c[L]||[]).forEach(x=>{x.id=nid()});return c}
+function seqNew(copy){if(playing)pause();seqSave();const cur=SEQ.list[SEQ.cur];SEQ.n++;
+  const q={id:'q'+SEQ.n+Math.random().toString(36).slice(2,5),name:copy?cur.name+' (สำเนา)':'Sequence '+SEQ.n,S:copy?seqClone(S):{clips:[],texts:[],audios:[],stickers:[]},ratio,U:[],R:[],t:0,pps};
+  if(!copy&&isSample){isSample=false;const n=$('#sampleNote');if(n)n.remove()}
+  SEQ.list.splice(SEQ.cur+1,0,q);seqLoad(SEQ.cur+1);toast(copy?`ทำสำเนาเป็น “${q.name}” แล้ว`:`สร้าง “${q.name}” แล้ว — นำเข้าคลิปหรือแทรก Sequence อื่นเข้ามาได้เลย`)}
+function seqRename(i){const q=SEQ.list[i];const v=prompt('ชื่อ Sequence',q.name);if(v==null)return;const nm=v.trim().slice(0,40);if(nm){q.name=nm;renderSeq()}}
+function seqDelete(i){if(SEQ.list.length<2)return toast('ต้องมีอย่างน้อย 1 Sequence');const q=SEQ.list[i];
+  const b=document.querySelector(`#seqBar [data-sq-del="${i}"]`);if(b&&b.dataset.ok!=='1'){b.dataset.ok='1';b.textContent='ลบ?';b.title='กดอีกครั้งเพื่อลบ “'+q.name+'”';setTimeout(()=>{if(b.isConnected){b.dataset.ok='';b.textContent='✕';b.title='ลบ Sequence นี้'}},2500);return}
+  if(playing)pause();if(i===SEQ.cur){SEQ.list.splice(i,1);seqLoad(Math.min(i,SEQ.list.length-1))}else{seqSave();SEQ.list.splice(i,1);if(i<SEQ.cur)SEQ.cur--;renderSeq()}
+  toast(`ลบ “${q.name}” แล้ว`)}
+/* put another sequence's whole edit into this one at the playhead (video clips are inserted, overlays/text/sound shift with them) */
+function seqInsert(i){if(i===SEQ.cur)return;seqSave();const src=SEQ.list[i].S;if(!src||!(src.clips||[]).length&&!(src.texts||[]).length&&!(src.audios||[]).length)return toast('Sequence นั้นยังว่างอยู่');
+  const p=snap(),c=seqClone(src);const st=starts();let at=S.clips.length,pos=total();
+  for(let k=0;k<S.clips.length;k++){if(st[k]+cdur(S.clips[k])/2>t){at=k;pos=st[k];break}}
+  const len=c.clips.reduce((a,x)=>a+cdur(x),0);
+  for(const L of['texts','audios','stickers'])for(const x of S[L])if(x.start>=pos-1e-3)x.start+=len;
+  S.clips.splice(at,0,...c.clips);for(const L of['texts','audios','stickers'])for(const x of c[L]){x.start+=pos;S[L].push(x)}
+  if(isSample){isSample=false;const n=$('#sampleNote');if(n)n.remove()}
+  commit(p);t=pos;after();toast(`แทรก “${SEQ.list[i].name}” ที่ ${fmt(pos)} แล้ว (ยาว ${fmt(len)})`)}
+function renderSeq(){const bar=$('#seqBar');if(!bar)return;
+  bar.innerHTML=SEQ.list.map((q,i)=>{const on=i===SEQ.cur;return`<div class="sqt${on?' on':''}" role="presentation"><button role="tab" aria-selected="${on}" data-sq="${i}" title="${on?'ดับเบิลคลิกเพื่อเปลี่ยนชื่อ':'เปิด Sequence นี้'}">🎞 ${esc(q.name)}</button>${on?`<button class="sqx" data-sq-ren="${i}" title="เปลี่ยนชื่อ" aria-label="เปลี่ยนชื่อ">✎</button><button class="sqx" data-sq-dup="${i}" title="ทำสำเนา Sequence นี้" aria-label="ทำสำเนา">⧉</button>${SEQ.list.length>1?`<button class="sqx" data-sq-del="${i}" title="ลบ Sequence นี้" aria-label="ลบ">✕</button>`:''}`:`<button class="sqx" data-sq-ins="${i}" title="แทรก “${esc(q.name)}” ลงใน Sequence ที่เปิดอยู่ ตรงหัวเล่น" aria-label="แทรกลงใน Sequence ที่เปิดอยู่">⤵</button>`}</div>`}).join('')+
+  `<button id="sqNew" class="sqn" title="สร้าง Sequence ใหม่ (ไทม์ไลน์ว่าง ใช้ไฟล์ในโปรเจกต์เดิม)">＋ Sequence ใหม่</button>`}
+(function seqUI(){const x=document.querySelector('.tlx'),tb=x&&x.querySelector('.tlbar');if(!tb)return;
+  const bar=document.createElement('div');bar.id='seqBar';bar.setAttribute('role','tablist');bar.setAttribute('aria-label','Sequence');tb.before(bar);
+  const st=document.createElement('style');st.textContent=`#seqBar{display:flex;gap:6px;padding:6px 12px 0;overflow-x:auto;align-items:center;scrollbar-width:thin}
+#seqBar .sqt{display:flex;align-items:center;border:1px solid var(--ln);border-radius:10px;background:rgba(255,255,255,.03);flex:none}
+#seqBar .sqt.on{border-color:var(--ac);background:rgba(255,90,110,.14)}
+#seqBar .sqt>button{border:0;background:none;min-height:32px;padding:0 10px;border-radius:10px;white-space:nowrap;font-size:13px}
+#seqBar .sqt.on>button[role=tab]{font-weight:700}#seqBar .sqx{padding:0 7px!important;opacity:.8}#seqBar .sqx:hover{opacity:1}
+#seqBar .sqn{flex:none;min-height:32px;font-size:13px;padding:0 12px;border-style:dashed;white-space:nowrap}`;document.head.appendChild(st);
+  bar.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+    if(b.id==='sqNew')return seqNew(false);
+    if(d.sq!=null)return seqSwitch(+d.sq);if(d.sqRen!=null)return seqRename(+d.sqRen);if(d.sqDup!=null)return seqNew(true);
+    if(d.sqDel!=null)return seqDelete(+d.sqDel);if(d.sqIns!=null)return seqInsert(+d.sqIns)});
+  bar.addEventListener('dblclick',e=>{const b=e.target.closest('button[data-sq]');if(b&&+b.dataset.sq===SEQ.cur)seqRename(SEQ.cur)});
+  renderSeq()})();
 function updPH(){$('#ph').style.transform=`translateX(${t*pps}px)`;$('#tm').textContent=fmt(t)+' / '+fmt(total());
   if(playing){const x=t*pps,v=tlEl.scrollLeft,w=tlEl.clientWidth;if(x>v+w-40||x<v)tlEl.scrollLeft=x-40}}
 function select(k,id){const ch=!sel||!k||sel.id!==id;sel=k&&id?{k,id}:null;MS.clear();updSel();renderInsp();if(ch)insp.scrollTop=0;draw()}
