@@ -776,9 +776,10 @@ function genSfx(){if(!actx||SFXB.pop)return;const sr=actx.sampleRate,R=()=>Math.
   mk('shutter',(d,n)=>{for(let i=0;i<n;i++){const t=i/sr;d[i]=R()*(Math.exp(-t*120)+(t>.08?Math.exp(-(t-.08)*120):0))}});
 }
 function playSfx(x){if(!actx)return;genSfx();const b=x.sfx==='lib'?LIBB.get(x.lib):SFXB[x.sfx];if(!b){if(x.sfx==='lib')libBuf(x.lib).catch(()=>{});return}const s=actx.createBufferSource(),g=actx.createGain();s.buffer=b;g.gain.value=x.vol;s.connect(g);g.connect(master);const off=clamp(x.in||0,0,b.duration-.01);s.start(0,off,Math.max(.01,Math.min(b.duration-off,x.out-x.in)));liveSfx.push(s);s.onended=()=>{liveSfx=liveSfx.filter(z=>z!==s)}}
-function fireSfx(a,b){for(const x of S.audios)if(x.sfx&&x.start>a&&x.start<=b)playSfx(x)}
+function fireSfx(a,b){if(HOVPV)return;for(const x of S.audios)if(x.sfx&&x.start>a&&x.start<=b)playSfx(x)}
 function hookA(e){if(!actx||e._g)return;try{const s=actx.createMediaElementSource(e),g=actx.createGain();s.connect(g);g.connect(master);e._g=g}catch(_){}}
-function setVol(e,v){if(e._g)e._g.gain.value=v;else e.volume=clamp(v,0,1)}
+let HOVPV=false;
+function setVol(e,v){if(HOVPV)v=0;if(e._g)e._g.gain.value=v;else e.volume=clamp(v,0,1)}
 function elFor(it){const m=M(it.mediaId);if(!m||m.kind==='image')return null;let e=els.get(it.id);if(!e){e=document.createElement(m.kind==='audio'?'audio':'video');e.preload='auto';e.playsInline=true;e.src=m.url;e.addEventListener('seeked',poke);e.addEventListener('loadeddata',poke);hold.appendChild(e);els.set(it.id,e);hookA(e)}return e}
 function sync(){
   const a=clipAt(t);
@@ -2691,6 +2692,182 @@ setSize();renderTL();renderInsp();updUR();renderMedia();
 if(document.fonts){FONTS.forEach(([f,w])=>document.fonts.load(`${w} 40px "${f}"`).then(poke).catch(()=>{}));document.fonts.ready.then(poke)}
 setTimeout(getDL,1500);
 requestAnimationFrame(tick);
+/* ---------- hover previews: point at any option to see it on your own clip before choosing ---------- */
+(function hoverPreview(){
+  if(!matchMedia('(hover:hover) and (pointer:fine)').matches)return;
+  const FD={ /* what each group of options does */
+    speed:'เปลี่ยนความเร็วคลิป ช้าลงเพื่อเน้นท่าทาง หรือเร็วขึ้นเพื่อเร่งจังหวะ',
+    fit:'วิธีวางภาพลงจอ: เต็มจอ (ตัดขอบ) หรือพอดีทั้งภาพแล้วเติมพื้นหลังเบลอ',
+    pre:'ฟิลเตอร์สีสำเร็จรูป เปลี่ยนโทนทั้งคลิปในคลิกเดียว',
+    fx:'เอฟเฟกต์บนภาพ เช่น กลิตช์ เรืองแสง ภาพเก่า',
+    ov:'อนุภาคลอยทับภาพ เช่น หิมะ ประกาย ฝุ่นแสง',
+    ain:'ท่าที่คลิปปรากฏตอนเริ่ม',
+    aout:'ท่าที่คลิปหายไปตอนจบ',
+    acmb:'การเคลื่อนไหวที่วนตลอดคลิป ทำให้ภาพนิ่งดูมีชีวิต',
+    tin:'การเปลี่ยนฉากจากคลิปก่อนหน้ามาคลิปนี้',
+    cutBg:'สีพื้นหลังช่วงที่ตัดเหลือแต่คน',
+    style:'รูปแบบตัวอักษร เช่น ขอบดำ กล่องสี นีออน',
+    anim:'ท่าที่ข้อความหรือสติกเกอร์โผล่ขึ้นมา',
+    y:'ตำแหน่งข้อความบนจอ',
+    shape:'กรอบรอบภาพซ้อน',
+    mo:'ท่าเคลื่อนไหวของสติกเกอร์',
+    blend:'วิธีผสมภาพซ้อนกับภาพด้านล่าง เช่น สว่างขึ้น ซ้อนแสง',
+    sfx:'เสียงเอฟเฟกต์',
+    atScale:'สเกลเสียงที่ใช้ปรับคีย์',
+    grid:'แบ่งจอเป็นหลายช่อง โชว์หลายช็อตพร้อมกัน',
+    gani:'ท่าที่แต่ละช่องของแผงเลื่อนเข้ามา',
+    key:'ลบสีพื้นหลัง เช่น จอเขียว ให้เหลือแต่ตัวแบบ',
+    look:'ฟิลเตอร์จากคลัง ปรับโทนสีแบบภาพยนตร์',
+    camp:'ท่ากล้อง ซูมและหมุนต่อเนื่องตลอดช็อต'};
+  const RD={ /* sliders */
+    br:'ปรับความสว่างของภาพ',ct:'ความต่างระหว่างส่วนมืดกับส่วนสว่าง',sa:'ความสดของสี',tmp:'โทนอุ่น (ส้ม) หรือโทนเย็น (ฟ้า)',
+    hl:'ปรับเฉพาะส่วนที่สว่างของภาพ',sd:'ปรับเฉพาะส่วนเงาของภาพ',vig:'ทำขอบภาพให้มืด ดึงสายตาเข้ากลางจอ',shp:'เพิ่มความคมของรายละเอียด',
+    clr:'เพิ่มมิติและความชัดลึกของพื้นผิว',gold:'เกรดสีแบบซีเนมาติก เปลี่ยนโทนเขียวเป็นทอง',bsm:'ทำผิวให้ดูเนียนขึ้น',
+    zoom:'ซูมภาพเข้า',fy:'เลือกว่าจะซูมไปที่ส่วนบนหรือล่างของภาพ',mz0:'ระดับซูมตอนเริ่มช็อต',mz1:'ระดับซูมตอนจบช็อต',mr0:'มุมหมุนตอนเริ่มช็อต',mr1:'มุมหมุนตอนจบช็อต',
+    crt:'ตัดขอบบนออก',crb:'ตัดขอบล่างออก',crl:'ตัดขอบซ้ายออก',crr:'ตัดขอบขวาออก',fxi:'ความแรงของเอฟเฟกต์',adur:'ความยาวของท่าเข้าและท่าออก',
+    tdur:'ความยาวของทรานซิชัน',cutDur:'ระยะเวลาที่ภาพเหลือแต่คนก่อนพื้นหลังเด้งกลับมา',op:'ความทึบ ยิ่งน้อยยิ่งโปร่ง',size:'ขนาดตัวอักษร',w:'ขนาดภาพซ้อน',
+    ls:'ระยะห่างระหว่างตัวอักษร',vol:'ระดับเสียง',fin:'ค่อย ๆ ดังขึ้นตอนเริ่ม',fout:'ค่อย ๆ เบาลงตอนจบ',out:'ความยาวของคลิป',keys:'ความนุ่มของขอบหลังลบพื้นหลัง',keyt:'ลบสีพื้นหลังมากหรือน้อย'};
+  const AD={ /* buttons */
+    import:'เพิ่มวิดีโอ รูป หรือเพลงจากเครื่อง (ลากไฟล์มาวางก็ได้)',export:'บันทึกผลงานเป็นไฟล์วิดีโอพร้อมโพสต์',ai:'สั่งงานด้วยข้อความ เช่น "ตัดให้เหลือ 30 วิ ใส่ซับ"',
+    undo:'ย้อนกลับสิ่งที่เพิ่งทำ (Ctrl+Z)',redo:'ทำซ้ำสิ่งที่ย้อนไป (Ctrl+Y)',split:'ตัดคลิปเป็นสองท่อนตรงหัวเล่น (S)',dup:'ทำสำเนาชิ้นที่เลือก',del:'ลบชิ้นที่เลือก (Delete)',
+    play:'เล่นหรือหยุด (Space)',back:'กลับไปต้นคลิป',fwd:'ไปท้ายคลิป',loop:'เล่นวนซ้ำ (L)',multi:'เลือกหลายชิ้นพร้อมกันเพื่อแก้ทีเดียว',selall:'เลือกทุกชิ้นในไทม์ไลน์',
+    zin:'ขยายไทม์ไลน์ ดูละเอียดขึ้น',zout:'ย่อไทม์ไลน์ เห็นทั้งงาน',text:'เพิ่มข้อความหรือหัวข้อบนวิดีโอ',card:'เพิ่มฉากพื้นสีหรือไล่สี',stt:'ฟังเสียงพูดในคลิปแล้วทำเป็นซับให้อัตโนมัติ',
+    srt:'นำเข้าไฟล์ซับที่มีอยู่แล้ว',spell:'ตรวจและแก้คำผิดในซับทั้งหมด',qc:'ตรวจว่าซับตรงกับเสียงพูดไหม',burn:'อ่านซับที่ฝังอยู่ในคลิปแล้วตรวจคำผิด',
+    mus:'สร้างเพลงประกอบใหม่ ใช้ได้ไม่ติดลิขสิทธิ์',sfx:'เสียงเอฟเฟกต์สังเคราะห์ เช่น วูบ ป๊อป',sfxlib:'คลังเสียงเอฟเฟกต์กว่าพันเสียง',stklib:'คลังสติกเกอร์และอีโมจิ',
+    beats:'หาจังหวะเพลงอัตโนมัติ เพื่อตัดภาพให้ตรงบีต',beatcut:'ตัดคลิปให้เปลี่ยนภาพตรงจังหวะเพลง',beatclr:'ลบจุดจังหวะทั้งหมด',beatfx:'เอฟเฟกต์ที่เด้งตามจังหวะเพลง',
+    mfit:'ทำให้เพลงจบพอดีกับคลิป',muteall:'ปิดเสียงต้นฉบับของทุกคลิป',fltlib:'เปิดคลังฟิลเตอร์ทั้งหมด พร้อมภาพตัวอย่าง',tonereset:'คืนค่าสีทั้งหมดเป็นค่าเดิม',
+    autoclear:'ปรับความคมและความชัดให้อัตโนมัติ',cutai:'ให้ AI ตัดพื้นหลังออก เหลือแต่คน',cutclr:'เอาการตัดพื้นหลังออก',gpauto:'เลือกช็อตใส่ทุกช่องของแผงให้อัตโนมัติ',
+    tinall:'ใช้ทรานซิชันนี้กับทุกคลิป',tinmix:'สุ่มทรานซิชันแบบมอนทาจ เบลอ แฟลช สายฟ้า',crop:'ครอปภาพเป็นสัดส่วนนี้',btp:'ตั้งค่าสำเร็จรูปของเอฟเฟกต์ตามจังหวะ',
+    src:'ดูไลฟ์ยาว ๆ แล้วมาร์กช่วงที่น่าใช้',saveplan:'บันทึกการตัดต่อนี้เป็นสูตรไว้ใช้ซ้ำ',addm:'เพิ่มไฟล์นี้ลงท้ายไทม์ไลน์',addstk:'วางไฟล์นี้ซ้อนบนคลิป',sfxprev:'ฟังเสียงนี้'};
+  const ID={rcGo:'ตัดต่อแบบซีเนมาติกให้ทั้งคลิปในคลิกเดียว',sttLocal:'ถอดเสียงพูดในคลิปเป็นซับ ทำในเครื่อง ฟรี'};
+
+  const st=document.createElement('style');
+  st.textContent=`#hpv{position:fixed;z-index:80;pointer-events:none;display:flex;gap:10px;align-items:flex-start;max-width:340px;padding:10px;border-radius:14px;background:rgba(20,16,26,.96);border:1px solid rgba(255,255,255,.14);box-shadow:0 12px 32px rgba(0,0,0,.5);color:#fff;font-size:13px;line-height:1.5;opacity:0;transform:translateY(4px);transition:opacity .12s,transform .12s}
+#hpv.on{opacity:1;transform:none}#hpv canvas{flex:none;border-radius:8px;background:#000;display:block}#hpv canvas[hidden]{display:none}#hpv b{display:block;font-size:14px;margin-bottom:2px}#hpv .d{opacity:.85}#hpv .h{margin-top:4px;font-size:11.5px;color:#ffc93c}`;
+  document.head.appendChild(st);
+  const box=document.createElement('div');box.id='hpv';box.setAttribute('aria-hidden','true');
+  const mini=document.createElement('canvas');const txt=document.createElement('div');
+  box.append(mini,txt);document.body.appendChild(box);
+  const mc=mini.getContext('2d');
+
+  let tgt=null,timer=0,pv=null,raf=0;
+  const name=b=>(b.textContent||b.getAttribute('aria-label')||'').replace(/\s+/g,' ').trim().slice(0,60);
+  const lblOf=b=>{const ch=b.closest('.chips');let p=ch&&ch.previousElementSibling;return p&&p.classList.contains('lbl')?p.textContent.trim():''};
+  const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+  function place(el){
+    const r=el.getBoundingClientRect(),bw=box.offsetWidth,bh=box.offsetHeight,vw=innerWidth,vh=innerHeight;let x,y;
+    if(r.left-bw-10>=8){x=r.left-bw-10;y=r.top+r.height/2-bh/2}
+    else if(r.right+bw+10<=vw-8){x=r.right+10;y=r.top+r.height/2-bh/2}
+    else{x=r.left+r.width/2-bw/2;y=r.top-bh-10;if(y<8)y=r.bottom+10}
+    box.style.left=Math.max(8,Math.min(vw-bw-8,x))+'px';box.style.top=Math.max(8,Math.min(vh-bh-8,y))+'px';
+  }
+  const cvShown=()=>{const r=cv.getBoundingClientRect();return r.width>40&&r.top>=-20&&r.left>=0&&r.bottom<=innerHeight+20&&r.right<=innerWidth};
+  function show(el,title,desc,hint,withPic){
+    withPic=withPic&&!cvShown();
+    txt.innerHTML=`<b>${esc(title)}</b>${desc?`<div class="d">${esc(desc)}</div>`:''}${hint?`<div class="h">${esc(hint)}</div>`:''}`;
+    mini.hidden=!withPic;box.style.maxWidth=withPic?'340px':'270px';
+    if(withPic){const k=Math.min(150/cv.width,190/cv.height);mini.width=Math.round(cv.width*k);mini.height=Math.round(cv.height*k)}
+    box.classList.add('on');place(el);
+  }
+  function hide(){box.classList.remove('on')}
+
+  /* which part of the timeline shows the option best */
+  function windowFor(it,k,f){
+    let st0,d;
+    if(k==='clip'){const i=S.clips.indexOf(it);if(i<0)return null;st0=starts()[i];d=cdur(it)}
+    else if(k==='text'||k==='sticker'){st0=it.start;d=it.dur}
+    else return null;
+    if(!(d>0))return null;
+    if(f==='tin'||f==='grid'||f==='gani')return[Math.max(0,st0-.5),st0+Math.min(d,2.4)];
+    if(f==='aout')return[st0+Math.max(0,d-1.6),st0+d-.02];
+    if(f==='ain'||f==='anim')return[st0,st0+Math.min(d,1.8)];
+    return[st0,st0+Math.min(d,2.6)];
+  }
+  /* apply an option to the item, the same way clicking it would, without touching undo history */
+  function apply(it,b){
+    if(b.dataset.look!=null){it.look=b.dataset.look;if(it.lookAmt==null)it.lookAmt=+(($('#fltA')||{}).value||1);return'look'}
+    if(b.dataset.act==='camp'){const v=CAMV[b.dataset.v]||CAMV.none;[it.mz0,it.mz1,it.mr0,it.mr1]=v;return'camp'}
+    const f=b.dataset.set;let v=b.dataset.v;if('num' in b.dataset)v=parseFloat(v);
+    it[f]=v;if(f==='y')it.x=.5;
+    if(f==='tin'&&v==='typereveal'){if(!(it.tdur>0))it.tdur=2.5;if(!it.gp||!it.gp.length)fillRevealPanels(it,6)}
+    if(f==='grid'&&v!=='none'&&(!it.gp||it.gp.length<(gridRects(v)||[]).length-1))gpAuto(it);
+    return f;
+  }
+  function itemFor(b){
+    if(b.dataset.look!=null){const c=typeof fltClip==='function'?fltClip():null;return c?{it:c,k:'clip'}:null}
+    const it=cur();return it&&sel?{it,k:sel.k}:null;
+  }
+  function start(b){
+    const o=itemFor(b);if(!o)return false;
+    const{it,k}=o;if(k==='audio')return false;
+    const bak=Object.assign({},it);if(it.gp)bak.gp=JSON.parse(JSON.stringify(it.gp));
+    const f=apply(it,b);const w=windowFor(it,k,f);
+    if(!w){restoreItem(it,bak);return false}
+    pv={it,bak,w,t0:t,wasPlaying:playing,last:performance.now()};
+    HOVPV=true;if(playing){playing=false}
+    t=w[0];sync();draw();updPH();
+    cancelAnimationFrame(raf);raf=requestAnimationFrame(loop);
+    return true;
+  }
+  function restoreItem(it,bak){for(const key of Object.keys(it))if(!(key in bak))delete it[key];Object.assign(it,bak)}
+  function loop(now){
+    if(!pv)return;
+    const dt=Math.min(.1,(now-pv.last)/1000);pv.last=now;
+    if(!stall())t+=dt;
+    if(t>=pv.w[1]||t<pv.w[0]-.05){t=pv.w[0]}
+    playing=true;sync();playing=false;draw();updPH();
+    if(!mini.hidden)try{mc.drawImage(cv,0,0,mini.width,mini.height)}catch(_){}
+    raf=requestAnimationFrame(loop);
+  }
+  function stop(keepTime){
+    cancelAnimationFrame(raf);if(!pv)return;const p=pv;pv=null;
+    restoreItem(p.it,p.bak);
+    if(!keepTime)t=p.t0;
+    HOVPV=false;playing=false;sync();
+    if(p.wasPlaying&&!keepTime)play();else{pause()}
+    draw();updPH();poke();
+  }
+  function describe(b){
+    if(b.dataset.set||b.dataset.look!=null||b.dataset.act==='camp'){
+      const f=b.dataset.set||(b.dataset.look!=null?'look':'camp');
+      const lbl=lblOf(b)||'';
+      return{title:name(b)||lbl,desc:FD[f]||lbl,visual:true};
+    }
+    const act=b.dataset.act;
+    const own=b.dataset.hpvTitle||'';
+    const d=(act&&AD[act])||ID[b.id]||own;
+    return d?{title:name(b),desc:d===name(b)?'':d,visual:false}:null;
+  }
+
+  document.addEventListener('pointerover',e=>{
+    if(e.pointerType&&e.pointerType!=='mouse')return;
+    const b=e.target.closest('button,[role=button],label.row');if(!b||b===tgt)return;
+    leave();tgt=b;
+    if(b.title){b.dataset.hpvTitle=b.title;b.removeAttribute('title')}
+    timer=setTimeout(()=>{
+      if(tgt!==b)return;
+      if(b.matches('label.row')){const inp=b.querySelector('input[type=range][data-f]');if(!inp)return;const f=inp.dataset.f;const nm=(b.querySelector('span')||{}).textContent||'';
+        return show(b,nm,RD[f]||'','ลากแถบเพื่อดูผลบนวิดีโอทันที',false)}
+      const D=describe(b);if(!D)return;
+      if(D.visual&&!b.disabled){
+        const ok=start(b);
+        show(b,D.title,D.desc,ok?'▶ ดูตัวอย่างบนจอได้เลย · คลิกเพื่อใช้':'เลือกคลิปบนไทม์ไลน์ก่อน จะเห็นตัวอย่างสด',ok);
+      }else show(b,D.title,D.desc,'',false);
+    },220);
+  },true);
+  function leave(){
+    clearTimeout(timer);
+    if(tgt&&tgt.dataset.hpvTitle&&!tgt.title)tgt.title=tgt.dataset.hpvTitle;
+    tgt=null;hide();stop(false);
+  }
+  document.addEventListener('pointerout',e=>{if(!tgt)return;const to=e.relatedTarget;if(to&&tgt.contains(to))return;if(e.target===tgt||tgt.contains(e.target))leave()},true);
+  /* choosing the option: put the item back first so undo records the real "before" state */
+  document.addEventListener('pointerdown',e=>{if(pv&&tgt&&tgt.contains(e.target)){clearTimeout(timer);stop(true);hide()}},true);
+  document.addEventListener('keydown',()=>{if(pv)leave()},true);
+  window.addEventListener('blur',leave);
+  document.addEventListener('scroll',()=>{if(tgt)leave()},true);
+})();
 
 /* ===== web edition UI ===== */
 /* Web edition: UI changes on top of the editor (inlined inside the editor's block, so it can reach its state). */
