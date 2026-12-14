@@ -3030,7 +3030,7 @@ requestAnimationFrame(tick);
   const tx=(store,mode,fn)=>new Promise((res,rej)=>{const t_=idb.transaction(store,mode),s=t_.objectStore(store);let out;const q=fn(s);if(q)q.onsuccess=()=>{out=q.result};t_.oncomplete=()=>res(out);t_.onerror=t_.onabort=()=>rej(t_.error)});
   const plain=(k,v)=>{if(k&&k[0]==='_')return undefined;if(v&&typeof v==='object'&&!Array.isArray(v)){const p=Object.getPrototypeOf(v);if(p!==Object.prototype&&p!==null)return undefined}return v};
   const mediaMeta=m=>JSON.parse(JSON.stringify(m,(k,v)=>k==='url'||k==='img'||k==='frames'||k==='el'?undefined:plain(k,v)));
-  function state(){seqSave();return JSON.stringify({v:1,cur:SEQ.cur,n:SEQ.n,uid,q,seqs:SEQ.list.map(x=>({id:x.id,name:x.name,ratio:x.ratio,t:x.t,pps:x.pps,S:x.S})),media:MEDIA.map(mediaMeta)},plain)}
+  function state(){seqSave();const LS_=SEQ.list.filter(x=>!x.tmp);let ci=LS_.indexOf(SEQ.list[SEQ.cur]);if(ci<0)ci=Math.max(0,LS_.indexOf(SEQ.list[TPV.prev]));return JSON.stringify({v:1,cur:ci,n:SEQ.n,uid,q,seqs:LS_.map(x=>({id:x.id,name:x.name,ratio:x.ratio,t:x.t,pps:x.pps,S:x.S})),media:MEDIA.map(mediaMeta)},plain)}
 
   async function save(force){
     if(!idb||busy||!ready)return;if(isSample&&!MEDIA.length)return;
@@ -3130,7 +3130,7 @@ function kwLangWrap(c){if(typeof c!=='function')return c;
     sampleText()}
   function setLang(l){if(l===LANG)return;LANG=l;try{localStorage.setItem('kw-lang',l)}catch(_){}
     /* re-render the dynamic parts so they come back in the new language, then translate or restore the rest */
-    sampleText();try{after();renderMedia();renderSeq();renderTpl()}catch(_){}
+    sampleText();try{after();renderMedia();renderSeq();renderTpl();if(TPV.on)tpvLabels()}catch(_){}
     apply();draw();toast(l==='en'?'Language: English':'ภาษา: ไทย')}
   const ex=document.querySelector('header .pri[data-act="export"]');
   const b=document.createElement('button');b.id='langBtn';b.type='button';b.dataset.noi18n='';
@@ -3387,7 +3387,7 @@ function tplSources(){const out=[],seen=new Map();
 async function applyTemplate(T,o){
   if(T.recipe==='claude'){if(!MEDIA.some(m=>m.kind==='video'))return toast(LANG==='en'?'Import a video first':'นำเข้าวิดีโอก่อน');
     if(o.newSeq){seqNew(false);SEQ.list[SEQ.cur].name=LANG==='en'?T.en:T.th;renderSeq()}
-    const r=await claudeRecipe({title:o.title||T.def.title[0],smart:!(window.KW&&KW.hasKey&&!KW.hasKey())},m=>toast(m));if(r&&r.error)toast(r.error);else if(!playing)setTimeout(()=>{try{play()}catch(_){}},300);return}
+    const r=await claudeRecipe({title:o.title||T.def.title[0],smart:!(window.KW&&KW.hasKey&&!KW.hasKey())},m=>toast(m));if(r&&r.error)toast(r.error);else if(!playing&&!o.preview)setTimeout(()=>{try{play()}catch(_){}},300);return}
   const src=tplSources(),beat=60/T.bpm,D=T.sec?T.shots.slice():T.shots.map(b=>b*beat),N=D.length;
   const isEn=LANG==='en';o.title=o.title||T.def.title[isEn?1:0];o.sub=o.sub||T.def.sub[isEn?1:0];
   if(o.newSeq){seqNew(false);SEQ.list[SEQ.cur].name=(isEn?T.en:T.th);renderSeq()}
@@ -3423,13 +3423,48 @@ async function applyTemplate(T,o){
       S.audios.push({id:nid(),mediaId:m.id,start:0,in:0,out:m.dur,vol:T.keepVoice?.25:.85,fin:0,fout:1});
       if(T.beatFx){const b=60/(r.bpm||T.bpm);S.beats=[];for(let x=0;x<tot;x+=b)S.beats.push(+x.toFixed(3));S.bpm=r.bpm||T.bpm;S.beatFx=T.beatFx}}catch(_){toast(LANG==='en'?'Couldn\'t create music':'สร้างเพลงไม่สำเร็จ')}}
   commit(p);t=0;sel=null;after();
-  toast((isEn?`Template “${T.en}”: ${N} shots, ${fmt(tot)}${src.length?'':' — import your clips and apply again to use your footage'}`:`ใช้เทมเพลต “${T.th}” แล้ว: ${N} ช็อต ยาว ${fmt(tot)}${src.length?'':' — นำเข้าคลิปของคุณแล้วกดอีกครั้งเพื่อใช้ฟุตเทจจริง'}`));
-  if(src.length&&!playing)setTimeout(()=>{try{play()}catch(_){}},300)}
+  if(!o.preview)toast((isEn?`Template “${T.en}”: ${N} shots, ${fmt(tot)}${src.length?'':' — import your clips and apply again to use your footage'}`:`ใช้เทมเพลต “${T.th}” แล้ว: ${N} ช็อต ยาว ${fmt(tot)}${src.length?'':' — นำเข้าคลิปของคุณแล้วกดอีกครั้งเพื่อใช้ฟุตเทจจริง'}`));
+  if(src.length&&!playing&&!o.preview)setTimeout(()=>{try{play()}catch(_){}},300)}
 let tplCat='all';
 function renderTpl(){const box=$('#tplGrid');if(!box)return;const en=LANG==='en';
   $('#tplCats').innerHTML=TPL_CATS.filter(([k])=>k!=='mine'||MYT.length).map(([k,th,e])=>`<button type="button" data-tc="${k}" class="${k===tplCat?'on':''}" data-noi18n>${en?e:th}${k==='mine'?` (${MYT.length})`:''}</button>`).join('');
   const L=tplAll().filter(T=>tplCat==='all'||T.cat===tplCat);
-  box.innerHTML=L.map(T=>`<div class="tplw"><button type="button" class="tplc" data-ktpl="${T.id}" data-noi18n style="background:linear-gradient(150deg,${T.g[0]},${T.g[1]})"><span class="ti">${esc(T.ic)}</span><b>${esc(en?T.en:T.th)}</b><small>${T.shots.length} ${en?'shots':'ช็อต'} · ${Math.round(tplLen(T))}${en?' s':' วิ'} · ${T.bpm} BPM</small></button>${T.mine?`<div class="tpla"><button type="button" data-kexp="${T.id}" title="${en?'Export as file to share':'ส่งออกเป็นไฟล์เพื่อแชร์'}" aria-label="${en?'Export':'ส่งออก'}" data-noi18n>⤓</button><button type="button" data-kdel="${T.id}" title="${en?'Delete':'ลบ'}" aria-label="${en?'Delete':'ลบ'}" data-noi18n>✕</button></div>`:''}</div>`).join('')||`<p class="mu" data-noi18n>${en?'No templates here yet':'ยังไม่มีเทมเพลตในหมวดนี้'}</p>`}
+  box.innerHTML=L.map(T=>`<div class="tplw"><button type="button" class="tplc${TPV.T&&TPV.T.id===T.id?' pv':''}" data-ktpl="${T.id}" title="${esc(tplDesc(T))}" data-noi18n style="background:linear-gradient(150deg,${T.g[0]},${T.g[1]})"><span class="ti">${esc(T.ic)}</span><b>${esc(en?T.en:T.th)}</b><small>${T.shots.length} ${en?'shots':'ช็อต'} · ${Math.round(tplLen(T))}${en?' s':' วิ'} · ${T.bpm} BPM</small></button>${T.mine?`<div class="tpla"><button type="button" data-kexp="${T.id}" title="${en?'Export as file to share':'ส่งออกเป็นไฟล์เพื่อแชร์'}" aria-label="${en?'Export':'ส่งออก'}" data-noi18n>⤓</button><button type="button" data-kdel="${T.id}" title="${en?'Delete':'ลบ'}" aria-label="${en?'Delete':'ลบ'}" data-noi18n>✕</button></div>`:''}</div>`).join('')||`<p class="mu" data-noi18n>${en?'No templates here yet':'ยังไม่มีเทมเพลตในหมวดนี้'}</p>`}
+/* ---------- template preview: like CapCut, see it (on your own footage) before using it ---------- */
+const TPV={on:false,prev:0,T:null,loop:false,busy:false};
+function tplDesc(T){const en=LANG==='en',tn=k=>{const x=TIN.find(z=>z[0]===k);return x?x[1]:k};
+  const tr=[...new Set(T.trans)].filter(k=>k!=='none').slice(0,4).map(tn).join(', ');
+  return(en?`${T.shots.length} shots · ${tplLen(T).toFixed(1)} s · ${T.bpm} BPM`:`${T.shots.length} ช็อต · ${tplLen(T).toFixed(1)} วิ · ${T.bpm} BPM`)+(tr?(en?' · transitions: ':' · ทรานซิชัน: ')+tr:'')+(en?' · click to preview':' · กดเพื่อดูตัวอย่าง')}
+function tpvBar(){let b=$('#tpvBar');if(b)return b;b=document.createElement('div');b.id='tpvBar';b.setAttribute('role','region');b.setAttribute('aria-label','Template preview');b.dataset.noi18n='';
+  b.innerHTML='<span id="tpvName"></span><div class="tpvb"><button type="button" id="tpvUse" class="pri"></button><button type="button" id="tpvX"></button></div>';
+  $('#stage').appendChild(b);
+  $('#tpvUse').onclick=()=>tplPreviewEnd(true);$('#tpvX').onclick=()=>tplPreviewEnd(false);return b}
+function tpvLabels(){const en=LANG==='en',T=TPV.T;if(!T)return;$('#tpvName').textContent=(en?'👀 Preview: ':'👀 ตัวอย่าง: ')+(en?T.en:T.th);
+  $('#tpvUse').textContent=en?'✅ Use this template':'✅ ใช้เทมเพลตนี้';$('#tpvX').textContent=en?'✕ Cancel':'✕ ยกเลิก'}
+async function tplPreview(T,o){if(TPV.busy)return;TPV.busy=true;
+  try{if(playing)pause();
+    if(!TPV.on){seqSave();TPV.prev=SEQ.cur;TPV.loop=looping;
+      const q={id:'qtmp'+Math.random().toString(36).slice(2,6),name:'👀',tmp:true,S:{clips:[],texts:[],audios:[],stickers:[]},ratio,U:[],R:[],t:0,pps};
+      /* the preview starts from the footage of the sequence you were in */
+      q.S.clips=JSON.parse(JSON.stringify(S.clips,(k,v)=>k[0]==='_'?undefined:v));q.S.tpl=S.tpl;
+      SEQ.list.push(q);seqLoad(SEQ.list.length-1);TPV.on=true}
+    else{const q=SEQ.list[SEQ.cur];S.clips=JSON.parse(JSON.stringify(SEQ.list[TPV.prev].S.clips,(k,v)=>k[0]==='_'?undefined:v));S.tpl=SEQ.list[TPV.prev].S.tpl;S.texts=[];S.audios=S.audios.filter(a=>{const m=M(a.mediaId);return!(m&&m.gen)})}
+    TPV.T=T;looping=true;tpvBar().hidden=false;tpvLabels();document.body.classList.add('tpv');
+    await applyTemplate(T,Object.assign({},o,{newSeq:false,preview:true}));
+    U.length=0;R.length=0;updUR();t=0;sync();if(!playing)play()}
+  catch(e){toast(String(e&&e.message||e))}
+  finally{TPV.busy=false}}
+function tplPreviewEnd(use){if(!TPV.on)return;if(playing)pause();
+  const ti=SEQ.cur,T=TPV.T,tmp=SEQ.list[ti],en=LANG==='en';looping=TPV.loop;TPV.on=false;TPV.T=null;
+  const b=$('#tpvBar');if(b)b.hidden=true;document.body.classList.remove('tpv');
+  if(use&&$('#tplNew').checked){tmp.tmp=false;tmp.name=en?T.en:T.th;U.length=0;R.length=0;updUR();renderSeq();toast(en?`Created “${T.en}” as a new sequence`:`สร้าง “${T.th}” เป็น Sequence ใหม่แล้ว`);return}
+  const built=use?{clips:S.clips,texts:S.texts,audios:S.audios,beats:S.beats,beatFx:S.beatFx,bpm:S.bpm,tpl:S.tpl}:null;
+  SEQ.list.splice(ti,1);seqLoad(Math.min(TPV.prev,SEQ.list.length-1));
+  if(built){const p=snap();Object.assign(S,built);commit(p);t=0;after();toast(en?`Applied “${T.en}” (press ↶ to undo)`:`ใช้เทมเพลต “${T.th}” แล้ว (กด ↶ เพื่อย้อน)`)}}
+(function tpvUI(){const st=document.createElement('style');st.textContent=`#tpvBar{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);z-index:20;display:flex;flex-wrap:nowrap;width:max-content;align-items:center;justify-content:center;gap:8px;max-width:calc(100% - 16px);padding:8px 10px;border-radius:14px;background:rgba(20,16,26,.92);border:1px solid rgba(255,255,255,.18);box-shadow:0 10px 28px rgba(0,0,0,.5);font-size:13px}
+#tpvBar[hidden]{display:none}#tpvBar .tpvb{display:flex;gap:6px}#tpvBar button{min-height:34px;white-space:nowrap}#tpvName{font-weight:700;max-width:min(240px,40vw);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.tpv #seqBar [data-sq]{pointer-events:none;opacity:.5}.tplc.pv{box-shadow:0 0 0 3px var(--yl),0 8px 20px rgba(0,0,0,.4)}`;document.head.appendChild(st);
+  document.addEventListener('keydown',e=>{if(TPV.on&&e.key==='Escape'){e.preventDefault();tplPreviewEnd(false)}},true)})();
 (function tplUI(){
   const nav=$('.mtabs');if(!nav)return;
   const tb=document.createElement('button');tb.setAttribute('role','tab');tb.dataset.tab='tpl';tb.setAttribute('aria-selected','false');tb.innerHTML='<span>🧩</span>เทมเพลต';
@@ -3448,7 +3483,7 @@ function renderTpl(){const box=$('#tplGrid');if(!box)return;const en=LANG==='en'
   const st=document.createElement('style');st.textContent=`.tplgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
 .tplc{position:relative;min-height:112px;padding:10px 8px;border:0;border-radius:14px;color:#fff;text-align:left;display:flex;flex-direction:column;justify-content:flex-end;gap:2px;overflow:hidden;text-shadow:0 1px 4px rgba(0,0,0,.55);box-shadow:inset 0 0 0 1px rgba(255,255,255,.15)}
 .tplc::before{content:"";position:absolute;inset:0;background:linear-gradient(180deg,transparent 35%,rgba(0,0,0,.45))}
-.tplc>*{position:relative}.tplc .ti{position:absolute;top:8px;left:10px;font-size:28px;text-shadow:none}.tplc b{font-size:13.5px;line-height:1.25}.tplc small{font-size:11px;opacity:.9}
+.tplc>*{position:relative}.tplc{padding-top:42px}.tplc .ti{position:absolute;top:8px;left:10px;font-size:26px;text-shadow:none}.tplc b{font-size:13px;line-height:1.25;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}.tplc small{font-size:11px;opacity:.9}
 .tplc:hover,.tplc:focus-visible{transform:translateY(-2px);box-shadow:0 8px 20px rgba(0,0,0,.4),inset 0 0 0 2px #fff}.tplc[disabled]{opacity:.6}
 .tplcats{display:flex;flex-wrap:wrap;gap:4px;margin-top:10px}.tplcats button{min-height:30px;padding:0 9px;font-size:12px;border-radius:99px}.tplcats button.on{background:var(--yl);border-color:var(--yl);color:#1b1522;font-weight:700}
 .tplset{margin:8px 0 0;font-size:13px}.tplset summary{cursor:pointer;min-height:32px;display:flex;align-items:center}.tplw{position:relative}.tplw .tplc{width:100%}.tpla{position:absolute;top:6px;right:6px;display:flex;gap:4px}.tpla button{min-height:26px;width:26px;padding:0;border-radius:8px;font-size:13px;background:rgba(0,0,0,.45);border-color:rgba(255,255,255,.3);color:#fff}.tplbar{display:grid;grid-template-columns:1fr;gap:6px;margin-top:10px}.tplbar button{min-height:36px;font-size:12.5px;text-align:left;padding:0 10px}.tplck{display:flex;gap:8px;align-items:center;font-size:13px;margin:8px 0 0}#tplT,#tplS{width:100%;margin-bottom:6px}`;document.head.appendChild(st);
@@ -3468,7 +3503,7 @@ function renderTpl(){const box=$('#tplGrid');if(!box)return;const en=LANG==='en'
     if(e.target.closest('#tplExpAll')){if(!MYT.length)return toast(en()?'You have no templates of your own yet':'ยังไม่มีเทมเพลตของคุณ');tplExport(MYT,'katwai-templates');return}
     const b=e.target.closest('[data-ktpl]');if(!b)return;const T=tplAll().find(y=>y.id===b.dataset.ktpl);if(!T)return;
     if(playing)pause();b.disabled=true;const sm=b.querySelector('small'),old=sm.textContent;sm.textContent=en()?'Building…':'กำลังสร้าง…';
-    try{await applyTemplate(T,{title:$('#tplT').value.trim(),sub:$('#tplS').value.trim(),music:$('#tplMus').checked,newSeq:$('#tplNew').checked})}
+    try{await tplPreview(T,{title:$('#tplT').value.trim(),sub:$('#tplS').value.trim(),music:$('#tplMus').checked});renderTpl()}
     catch(err){toast((en()?'Template failed: ':'ใช้เทมเพลตไม่สำเร็จ: ')+(err&&err.message||err))}
     finally{b.disabled=false;sm.textContent=old}});
   $('#tplFile').addEventListener('change',e=>{const fs=[...e.target.files];e.target.value='';if(fs.length)tplImport(fs)});
