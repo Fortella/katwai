@@ -1447,10 +1447,15 @@ async function importFiles(files){try{setTab("media")}catch(_){}
   initAudio();const list=[...files].filter(f=>/^(video|image|audio)\//.test(f.type));if(!list.length)return toast('รองรับไฟล์วิดีโอ รูป และเสียงเท่านั้น');
   const p=snap();toast('กำลังเปิดไฟล์…');let added=0;
   if(isSample){S={clips:[],texts:[],audios:[],stickers:[]};sel=null;isSample=false;$('#sampleNote').remove();t=0}
-  for(const f of list){const kind=f.type.split('/')[0];const m={id:nid(),name:f.name,size:f.size,kind,url:URL.createObjectURL(f)};
+  let relinked=0;
+  for(const f of list){const kind=f.type.split('/')[0];
+    const lost=MEDIA.find(x=>!x.url&&x.name===f.name&&x.size===f.size&&x.kind===kind);
+    if(lost){lost.url=URL.createObjectURL(f);try{if(kind==='image'){lost.img=await loadImg(lost.url);lost.thumb=thumbFrom(lost.img,lost.img.naturalWidth,lost.img.naturalHeight)}else await probe(lost)}catch(_){}relinked++;continue}
+    const m={id:nid(),name:f.name,size:f.size,kind,url:URL.createObjectURL(f)};
     try{if(kind==='image'){m.img=await loadImg(m.url);m.thumb=thumbFrom(m.img,m.img.naturalWidth,m.img.naturalHeight)}else await probe(m)}catch(_){toast('เปิดไฟล์ '+f.name+' ไม่ได้');continue}
     MEDIA.push(m);added++;
     if(kind==='audio')S.audios.push({id:nid(),mediaId:m.id,start:S.audios.length?t:0,in:0,out:m.dur,vol:.8,fin:0,fout:1.5});else S.clips.push(newClip(m))}
+  if(relinked){renderMedia();after();toast(LANG==='en'?`Re-linked ${relinked} missing file(s) to your project`:`เชื่อมไฟล์ที่หายกลับเข้าโปรเจกต์แล้ว ${relinked} ไฟล์`)}
   if(added){commit(p);renderMedia();after();toast('เพิ่ม '+added+' ไฟล์แล้ว')}
 }
 function renderMedia(){$('#mlist').innerHTML=MEDIA.map(m=>`<div class="mi"><div class="th" style="${m.thumb?`background-image:url(${m.thumb})`:''}">${m.kind==='audio'?'♪':''}</div><div class="nm">${esc(m.name)}<small>${m.kind==='video'?'วิดีโอ · '+fmt(m.dur):m.kind==='image'?'รูปภาพ':'เสียง · '+fmt(m.dur)}</small></div><span style="display:flex;gap:4px"><button data-act="addm" data-id="${m.id}" aria-label="เพิ่มลงไทม์ไลน์">+</button>${m.kind==='image'||m.kind==='video'?`<button data-act="addstk" data-id="${m.id}" title="ซ้อนบนคลิป" aria-label="ซ้อนบนคลิป" style="padding:0 8px;font-size:14px">ซ้อน</button>`:''}</span></div>`).join('')}
@@ -3010,7 +3015,7 @@ requestAnimationFrame(tick);
 })();
 /* ---------- auto save: the whole project (every sequence + the media files) is kept in this browser ---------- */
 (function autoSave(){
-  const DBN='katwai-autosave',VER=1;let idb=null,last='',busy=false,stored=new Set(),failed=new Set(),ready=false;
+  const DBN='katwai-autosave',VER=1;let idb=null,last='',busy=false,stored=new Set(),failed=new Set(),ready=false,PID='p'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
   const st=document.createElement('style');
   st.textContent=`#asv{font-size:12px;min-height:32px;padding:0 10px;border-radius:99px;white-space:nowrap;opacity:.85}#asv.err{color:#ffb4b4;border-color:#ff6b6b}
 #asvPop{position:fixed;z-index:70;width:min(300px,92vw);padding:12px;border-radius:14px;background:var(--pn);border:1px solid var(--ln);box-shadow:0 12px 32px rgba(0,0,0,.5);font-size:13px}#asvPop[hidden]{display:none}
@@ -3031,15 +3036,15 @@ requestAnimationFrame(tick);
   const tx=(store,mode,fn)=>new Promise((res,rej)=>{const t_=idb.transaction(store,mode),s=t_.objectStore(store);let out;const q=fn(s);if(q)q.onsuccess=()=>{out=q.result};t_.oncomplete=()=>res(out);t_.onerror=t_.onabort=()=>rej(t_.error)});
   const plain=(k,v)=>{if(k&&k[0]==='_')return undefined;if(v&&typeof v==='object'&&!Array.isArray(v)){const p=Object.getPrototypeOf(v);if(p!==Object.prototype&&p!==null)return undefined}return v};
   const mediaMeta=m=>JSON.parse(JSON.stringify(m,(k,v)=>k==='url'||k==='img'||k==='frames'||k==='el'?undefined:plain(k,v)));
-  function state(){seqSave();const LS_=SEQ.list.filter(x=>!x.tmp);let ci=LS_.indexOf(SEQ.list[SEQ.cur]);if(ci<0)ci=Math.max(0,LS_.indexOf(SEQ.list[TPV.prev]));return JSON.stringify({v:1,cur:ci,n:SEQ.n,uid,q,seqs:LS_.map(x=>({id:x.id,name:x.name,ratio:x.ratio,t:x.t,pps:x.pps,S:x.S})),media:MEDIA.map(mediaMeta)},plain)}
+  function state(){seqSave();const LS_=SEQ.list.filter(x=>!x.tmp);let ci=LS_.indexOf(SEQ.list[SEQ.cur]);if(ci<0)ci=Math.max(0,LS_.indexOf(SEQ.list[TPV.prev]));return JSON.stringify({v:1,pid:PID,cur:ci,n:SEQ.n,uid,q,seqs:LS_.map(x=>({id:x.id,name:x.name,ratio:x.ratio,t:x.t,pps:x.pps,S:x.S})),media:MEDIA.map(mediaMeta)},plain)}
 
   async function save(force){
     if(!idb||busy||!ready)return;if(isSample&&!MEDIA.length)return;
-    const s=state();if(!force&&s===last&&MEDIA.every(m=>stored.has(m.id)||failed.has(m.id)))return;
+    const s=state();if(!force&&s===last&&MEDIA.every(m=>stored.has(m.id)||(failed.has(m.id)&&!m.url)))return;
     busy=true;setStat('💾 กำลังบันทึก…');
     try{
-      for(const m of MEDIA){if(stored.has(m.id)||failed.has(m.id))continue;
-        try{const blob=await (await fetch(m.url)).blob();await tx('media','readwrite',s_=>s_.put(blob,m.id));stored.add(m.id)}
+      for(const m of MEDIA){if(stored.has(m.id)||(failed.has(m.id)&&!m.url))continue;
+        try{const blob=await (await fetch(m.url)).blob();await tx('media','readwrite',s_=>s_.put(blob,m.id));stored.add(m.id);failed.delete(m.id)}
         catch(e){if(e&&e.name==='QuotaExceededError')throw e;failed.add(m.id)}}
       await tx('proj','readwrite',s_=>s_.put(s,'cur'));last=s;
       /* drop files no longer in the project */
@@ -3051,11 +3056,17 @@ requestAnimationFrame(tick);
 
   async function restore(){
     const raw=await tx('proj','readonly',s_=>s_.get('cur'));if(!raw)return false;let P;try{P=JSON.parse(raw)}catch(_){return false}
-    if(!P.seqs||!P.seqs.length)return false;
+    return applyProject(P,{})}
+  async function applyProject(P,o){
+    if(!P||!P.seqs||!P.seqs.length)return false;
+    if(o.replace){if(playing)pause();MEDIA.splice(0);stored.clear();failed.clear()}
+    PID=typeof P.pid==='string'&&/^[\w-]{1,40}$/.test(P.pid)?P.pid:PID;
     setStat('💾 กำลังกู้คืน…');
     const miss=[];
     for(const meta of P.media||[]){if(M(meta.id))continue;let blob=null;try{blob=await tx('media','readonly',s_=>s_.get(meta.id))}catch(_){}
-      const m=Object.assign({},meta);if(blob){m.url=URL.createObjectURL(blob);stored.add(m.id)}else{miss.push(m.name);failed.add(m.id);m.url=''}
+      const m=Object.assign({},meta);if(blob){m.url=URL.createObjectURL(blob);stored.add(m.id)}
+      else if(m.gen&&MSTY[m.gen.st]){/* generated music is rebuilt from its seed */try{const r=await genMusic(m.gen.st,m.gen.seed,m.gen.dur,m.gen.bpm);m.url=URL.createObjectURL(wavBlob(r.buf))}catch(_){m.url=''}if(!m.url){miss.push(m.name);failed.add(m.id)}}
+      else{miss.push(m.name);failed.add(m.id);m.url=''}
       if(m.kind==='image'&&m.url){try{m.img=await loadImg(m.url);if(blob&&blob.type&&/gif|webp|png/.test(blob.type))await decodeAnim(m,blob)}catch(_){}}
       MEDIA.push(m)}
     if(typeof P.uid==='number'&&P.uid>uid)uid=P.uid;
@@ -3077,6 +3088,7 @@ requestAnimationFrame(tick);
     location.reload()};
   document.addEventListener('pointerdown',e=>{if(!pop.hidden&&!pop.contains(e.target)&&e.target!==b)pop.hidden=true},true);
 
+  window.__kwProj={state,apply:applyProject,save,pid:()=>PID,ready:()=>ready&&!!idb};
   (async()=>{
     try{idb=await open()}catch(_){idb=null}
     if(!idb){setStat('💾 ปิดอยู่',true,'เบราว์เซอร์นี้ไม่อนุญาตให้เก็บข้อมูล');return}
@@ -3295,7 +3307,7 @@ TPLS.push({id:'grad',cat:'fest',ic:'🎓',g:['#003049','#fcbf49'],th:'รับ�
 /* ---- my templates: saved from your own edit or a reference clip, shareable as files ---- */
 const MYT_KEY='kw-mytpl',TPL_ST=['stroke','box','neon','d3','outline','warn','red','shadow','plain'],TPL_AN=['none','pop','zoomin','slidel','bounce','swing','heart','rainbow','shake','blink','fade','up','type'];
 let MYT=(()=>{try{return(JSON.parse(localStorage.getItem(MYT_KEY)||'[]')||[]).map(x=>{try{return tplClean(x)}catch(_){return null}}).filter(Boolean)}catch(_){return[]}})();
-function mytSave(){try{localStorage.setItem(MYT_KEY,JSON.stringify(MYT))}catch(_){toast(LANG==='en'?'Couldn\'t store templates in this browser':'เก็บเทมเพลตในเบราว์เซอร์นี้ไม่ได้')}}
+function mytSave(){try{localStorage.setItem(MYT_KEY,JSON.stringify(MYT))}catch(_){toast(LANG==='en'?'Couldn\'t store templates in this browser':'เก็บเทมเพลตในเบราว์เซอร์นี้ไม่ได้')}if(typeof acTemplatesChanged==='function')acTemplatesChanged()}
 const tplAll=()=>MYT.concat(TPLS);
 /* every value from a template file is checked and limited, so a shared file can only ever describe an edit */
 function tplClean(o){if(!o||typeof o!=='object')throw new Error('bad');
@@ -3497,7 +3509,7 @@ async function olApi(path,o){o=o||{};const tk=await olAuth();
 async function olLoad(){if(!olOn()||OL.busy)return;OL.busy=true;OL.err='';renderTpl();
   try{const q=OL.q.replace(/[^\p{L}\p{M}\p{N} _-]/gu,'').trim().slice(0,40);
     const order={likes:'likes.desc,uses.desc,created_at.desc',new:'created_at.desc',uses:'uses.desc,likes.desc'}[OL.sort];
-    const rows=await olApi(`/rest/v1/templates?select=id,author,author_name,title,cat,data,uses,likes,created_at&order=${order}&limit=60`+(q?`&title=ilike.*${encodeURIComponent(q)}*`:''));
+    const rows=await olApi(`/rest/v1/templates?select=id,author,author_name,author_avatar,title,cat,data,uses,likes,created_at&order=${order}&limit=60`+(q?`&title=ilike.*${encodeURIComponent(q)}*`:''));
     OL.rows=(rows||[]).map(r=>{try{const T=tplClean(r.data);T.id='o'+r.id;T.th=T.en=String(r.title||'').slice(0,60);T.cat='online';T.mine=false;T.online=r;return T}catch(_){return null}}).filter(Boolean);OL.loaded=true}
   catch(e){OL.err=String(e&&e.message||e)}
   finally{OL.busy=false;renderTpl()}}
@@ -3510,7 +3522,7 @@ function renderOnline(box){const en=LANG==='en';
   if(OL.busy&&!OL.rows.length)body=`<p class="mu" data-noi18n>${olT('กำลังโหลด…','Loading…')}</p>`;
   else if(OL.err)body=`<p class="mu olerr" data-noi18n>${esc(OL.err)} <button type="button" id="olRetry">${olT('ลองใหม่','Retry')}</button></p>`;
   else if(!OL.rows.length)body=`<p class="mu" data-noi18n>${olT('ยังไม่มีเทมเพลตในชุมชน เป็นคนแรกที่โพสต์เลย!','No community templates yet — be the first to post one!')}</p>`;
-  else body=OL.rows.map(T=>{const r=T.online,mine=OL.me&&r.author===OL.me;return`<div class="tplw"><button type="button" class="tplc${TPV.T&&TPV.T.id===T.id?' pv':''}" data-ktpl="${T.id}" title="${esc(tplDesc(T))}" data-noi18n style="background:linear-gradient(150deg,${T.g[0]},${T.g[1]})"><span class="ti">${esc(T.ic)}</span><b>${esc(T.th)}</b><small>❤️ ${+r.likes||0} · ${olT('ใช้','used')} ${+r.uses||0} · ${esc(r.author_name||olT('ไม่ระบุชื่อ','anonymous'))}</small></button>${mine?`<div class="tpla"><button type="button" data-odel="${esc(r.id)}" title="${olT('ลบโพสต์ของฉัน','Delete my post')}" aria-label="${olT('ลบ','Delete')}" data-noi18n>✕</button></div>`:''}</div>`}).join('');
+  else body=OL.rows.map(T=>{const r=T.online,mine=OL.me&&r.author===OL.me;return`<div class="tplw"><button type="button" class="tplc${TPV.T&&TPV.T.id===T.id?' pv':''}" data-ktpl="${T.id}" title="${esc(tplDesc(T))}" data-noi18n style="background:linear-gradient(150deg,${T.g[0]},${T.g[1]})"><span class="ti">${esc(T.ic)}</span><b>${esc(T.th)}</b><small>❤️ ${+r.likes||0} · ${olT('ใช้','used')} ${+r.uses||0} · ${httpsUrl(r.author_avatar)?`<img class="olav" src="${esc(httpsUrl(r.author_avatar))}" alt="" referrerpolicy="no-referrer">`:''}${esc(r.author_name||olT('ไม่ระบุชื่อ','anonymous'))}</small></button>${mine?`<div class="tpla"><button type="button" data-odel="${esc(r.id)}" title="${olT('ลบโพสต์ของฉัน','Delete my post')}" aria-label="${olT('ลบ','Delete')}" data-noi18n>✕</button></div>`:''}</div>`}).join('');
   let ob=box.querySelector('#olBody');
   if(!ob||box.dataset.ol!==LANG){box.dataset.ol=LANG;box.innerHTML=head+'<div id="olBody" class="olbody"></div>';ob=box.querySelector('#olBody')}
   ob.innerHTML=body;
@@ -3518,7 +3530,7 @@ function renderOnline(box){const en=LANG==='en';
 /* post: the template is built from your current sequence, checked, then sent */
 function olPostForm(){if(!olOn())return;let T;try{T=tplFromEdit(SEQ.list[SEQ.cur].name||'')}catch(e){return toast(String(e&&e.message||e))}
   let d=$('#olForm');if(d)d.remove();d=document.createElement('div');d.id='olForm';d.setAttribute('role','dialog');d.setAttribute('aria-modal','true');d.dataset.noi18n='';
-  const cats=TPL_CATS.filter(([k])=>!['all','mine','ref','online'].includes(k));let who='';try{who=localStorage.getItem('kw-author')||''}catch(_){}
+  const cats=TPL_CATS.filter(([k])=>!['all','mine','ref','online'].includes(k));let who='';try{who=localStorage.getItem('kw-author')||''}catch(_){}if(acIn()&&AC.profile&&AC.profile.display_name)who=AC.profile.display_name;
   d.innerHTML=`<div class="card"><h2>${olT('🌐 โพสต์เป็นเทมเพลตชุมชน','🌐 Post as a community template')}</h2>
   <p class="mu">${olT(`จาก “${esc(SEQ.list[SEQ.cur].name)}”: ${T.shots.length} ช็อต · ${tplLen(T).toFixed(1)} วิ — โพสต์เฉพาะจังหวะตัด ทรานซิชัน เอฟเฟกต์ ข้อความ และเพลง ไม่มีวิดีโอหรือรูปของคุณ`,`From “${esc(SEQ.list[SEQ.cur].name)}”: ${T.shots.length} shots · ${tplLen(T).toFixed(1)} s — only the cut rhythm, transitions, effects, text and music style are posted, never your videos or photos`)}</p>
   <label class="lbl" for="olName">${olT('ชื่อเทมเพลต','Template name')}</label><input id="olName" maxlength="60" value="${esc(SEQ.list[SEQ.cur].name||'')}">
@@ -3533,7 +3545,7 @@ function olPostForm(){if(!olOn())return;let T;try{T=tplFromEdit(SEQ.list[SEQ.cur
     const b=$('#olSend');b.disabled=true;b.textContent=olT('กำลังโพสต์…','Posting…');
     try{try{localStorage.setItem('kw-author',who)}catch(_){}
       const data=Object.assign({},T,{th:name,en:name});delete data.id;delete data.mine;delete data.cat;delete data.online;
-      await olApi('/rest/v1/templates',{method:'POST',prefer:'return=minimal',body:{title:name,author_name:who,cat:$('#olCat').value,data}});
+      await olApi('/rest/v1/templates',{method:'POST',prefer:'return=minimal',body:{title:name,author_name:who,author_avatar:acIn()&&AC.profile?httpsUrl(AC.profile.avatar_url)||null:null,cat:$('#olCat').value,data}});
       close();OL.sort='new';OL.loaded=false;tplCat='online';renderTpl();toast(olT(`โพสต์ “${name}” แล้ว ทุกคนใช้ได้ทันที`,`Posted “${name}” — everyone can use it now`))}
     catch(e){toast(String(e&&e.message||e));b.disabled=false;b.textContent=olT('โพสต์','Post')}}}
 async function olLike(T){const r=T.online;if(OL.liked.has(r.id))return toast(olT('คุณกดถูกใจแล้ว','You already liked this'));
@@ -3543,13 +3555,127 @@ async function olReport(T){const why=prompt(olT('รายงานเทมเ�
 function olUsed(T){if(T&&T.online)olApi('/rest/v1/rpc/use_template',{method:'POST',body:{tid:T.online.id}}).catch(()=>{})}
 (function olUI(){const st=document.createElement('style');st.textContent=`.olhead,.olnote,.olerr,.olbody{grid-column:1/-1}.olbody{display:grid;grid-template-columns:1fr 1fr;gap:8px}.olhead{display:grid;gap:6px}.olrow{display:flex;gap:6px}.olrow input{flex:1;min-width:0}.olnote{padding:12px;border:1px dashed var(--ln);border-radius:12px;font-size:13px;line-height:1.55}.olnote p{margin:6px 0 0;color:var(--mu)}
 #olForm{position:fixed;inset:0;z-index:70;background:rgba(10,8,14,.8);display:grid;place-items:center;padding:16px}#olForm .card{width:min(440px,100%);max-height:90vh;overflow:auto}#olForm input,#olForm select{width:100%;margin-bottom:6px}#olForm .acts{display:flex;gap:6px;margin-top:10px}
-#tpvBar .olb{min-height:34px}`;document.head.appendChild(st);
+#tpvBar .olb{min-height:34px}.olav{width:14px;height:14px;border-radius:50%;vertical-align:-2px;margin-right:3px;object-fit:cover}`;document.head.appendChild(st);
   document.addEventListener('click',e=>{const p=e.target.closest('#tplGrid');if(!p)return;
     if(e.target.closest('#olPost'))return olPostForm();if(e.target.closest('#olRetry')){OL.loaded=false;return olLoad()}
     const d=e.target.closest('[data-odel]');if(d){if(d.dataset.ok!=='1'){d.dataset.ok='1';d.textContent='?';setTimeout(()=>{if(d.isConnected){d.dataset.ok='';d.textContent='✕'}},2500);return}
       olApi('/rest/v1/templates?id=eq.'+encodeURIComponent(d.dataset.odel),{method:'DELETE'}).then(()=>{OL.rows=OL.rows.filter(T=>T.online.id!==d.dataset.odel);renderTpl();toast(olT('ลบโพสต์แล้ว','Post deleted'))}).catch(err=>toast(String(err&&err.message||err)))}});
   document.addEventListener('change',e=>{if(e.target.id==='olSort'){OL.sort=e.target.value;OL.loaded=false;olLoad()}});
   let qt=0;document.addEventListener('input',e=>{if(e.target.id==='olQ'){clearTimeout(qt);OL.q=e.target.value;qt=setTimeout(()=>{OL.loaded=false;olLoad()},450)}});
+})();
+/* ---------- accounts: sign in with Google, profile, sync my templates + projects across devices ---------- */
+const AC={user:null,profile:null,syncT:0,syncP:0,lastP:'',pushedIds:new Set(),busy:false};
+const acIn=()=>!!(AC.user&&!AC.user.is_anonymous);
+const httpsUrl=u=>typeof u==='string'&&/^https:\/\/[^\s"'<>]+$/.test(u)&&u.length<=500?u:'';
+const acBack=()=>location.origin+location.pathname;
+function olSession(){try{return JSON.parse(localStorage.getItem('kw-sb')||'null')}catch(_){return null}}
+function olSetSession(j){const s={access_token:j.access_token,refresh_token:j.refresh_token,expires_at:Date.now()/1000+(+j.expires_in||3600),uid:null};try{localStorage.setItem('kw-sb',JSON.stringify(s))}catch(_){}return s}
+/* back from Google: tokens (or an error) arrive in the address hash */
+function acFromHash(){const h=location.hash;if(!/access_token=|error=/.test(h))return null;const p=new URLSearchParams(h.slice(1));
+  history.replaceState(null,'',location.pathname+location.search);
+  if(p.get('access_token')){olSetSession({access_token:p.get('access_token'),refresh_token:p.get('refresh_token'),expires_in:p.get('expires_in')});return{ok:true}}
+  return{error:p.get('error_code')||p.get('error')||'error',desc:p.get('error_description')||''}}
+async function acMe(){const tk=await olAuth();const r=await fetch(ONLINE_CFG.url+'/auth/v1/user',{headers:{apikey:ONLINE_CFG.key,Authorization:'Bearer '+tk}}).catch(()=>null);
+  if(!r||!r.ok)return null;const u=await r.json();AC.user=u;OL.me=u.id;const s=olSession();if(s){s.uid=u.id;try{localStorage.setItem('kw-sb',JSON.stringify(s))}catch(_){}}return u}
+async function acSignIn(){if(!olOn())return;try{if(window.__kwProj)await window.__kwProj.save(true)}catch(_){}
+  toast(olT('กำลังไปหน้าล็อกอิน Google…','Opening Google sign-in…'));
+  if(olSession()&&!AC.user)await acMe().catch(()=>null);
+  const s=olSession();
+  /* already using the app anonymously: link Google to that same account, so posts and likes stay yours */
+  if(s&&s.access_token&&AC.user&&AC.user.is_anonymous){try{const tk=await olAuth();
+    const r=await fetch(ONLINE_CFG.url+'/auth/v1/user/identities/authorize?provider=google&skip_http_redirect=true&redirect_to='+encodeURIComponent(acBack()),{headers:{apikey:ONLINE_CFG.key,Authorization:'Bearer '+tk}});
+    const j=await r.json().catch(()=>({}));if(r.ok&&j.url&&/^https:\/\//.test(j.url)){location.href=j.url;return}}catch(_){}}
+  location.href=ONLINE_CFG.url+'/auth/v1/authorize?provider=google&redirect_to='+encodeURIComponent(acBack())}
+async function acSignOut(){try{const tk=olSession()&&olSession().access_token;if(tk)await fetch(ONLINE_CFG.url+'/auth/v1/logout',{method:'POST',headers:{apikey:ONLINE_CFG.key,Authorization:'Bearer '+tk}})}catch(_){}
+  try{localStorage.removeItem('kw-sb')}catch(_){}AC.user=null;AC.profile=null;OL.me=null;AC.pushedIds.clear();acHeader();acRender();toast(olT('ออกจากระบบแล้ว (งานในเครื่องนี้ยังอยู่)','Signed out (your work on this device is still here)'))}
+async function acProfile(){if(!acIn())return;const id=AC.user.id,md=AC.user.user_metadata||{};
+  const rows=await olApi('/rest/v1/profiles?select=display_name,avatar_url&id=eq.'+id).catch(()=>null);
+  if(rows&&rows[0])AC.profile=rows[0];
+  else{AC.profile={display_name:String(md.full_name||md.name||'').slice(0,40),avatar_url:httpsUrl(md.avatar_url||md.picture)||null};
+    await olApi('/rest/v1/profiles',{method:'POST',prefer:'resolution=merge-duplicates,return=minimal',body:Object.assign({id},AC.profile)}).catch(()=>{})}
+  try{if(AC.profile.display_name&&!localStorage.getItem('kw-author'))localStorage.setItem('kw-author',AC.profile.display_name)}catch(_){}}
+/* my templates: merge both ways (newest wins), deletes are remembered */
+async function acSyncTemplates(){if(!acIn())return;
+  const rows=await olApi('/rest/v1/user_templates?select=id,data,deleted,updated_at').catch(()=>null);if(!rows)return;
+  const remote=new Map(rows.map(r=>[r.id,r]));let changed=false;
+  for(const r of rows){if(r.deleted){const i=MYT.findIndex(x=>x.id===r.id);if(i>=0){MYT.splice(i,1);changed=true}continue}
+    if(!MYT.some(x=>x.id===r.id)){try{const T=tplClean(r.data);T.id=r.id;MYT.push(T);changed=true}catch(_){}}}
+  const up=MYT.filter(x=>!remote.has(x.id)).map(x=>({id:x.id,data:Object.assign({},x,{mine:undefined,cat:undefined}),deleted:false,updated_at:new Date().toISOString()}));
+  if(up.length)await olApi('/rest/v1/user_templates',{method:'POST',prefer:'resolution=merge-duplicates,return=minimal',body:up}).catch(()=>{});
+  AC.pushedIds=new Set(MYT.map(x=>x.id));
+  if(changed){MYT=MYT.slice(0,100);try{localStorage.setItem(MYT_KEY,JSON.stringify(MYT))}catch(_){}renderTpl()}}
+function acTemplatesChanged(){if(!acIn())return;clearTimeout(AC.syncT);AC.syncT=setTimeout(async()=>{
+  const now=new Date().toISOString(),ids=new Set(MYT.map(x=>x.id));
+  const body=MYT.map(x=>({id:x.id,data:Object.assign({},x,{mine:undefined,cat:undefined}),deleted:false,updated_at:now}));
+  for(const id of AC.pushedIds)if(!ids.has(id))body.push({id,data:{},deleted:true,updated_at:now});
+  if(body.length)await olApi('/rest/v1/user_templates',{method:'POST',prefer:'resolution=merge-duplicates,return=minimal',body}).catch(()=>{});AC.pushedIds=ids},1500)}
+/* projects: the timeline and file names only, never the video/photo/audio files */
+function acProjectData(){const P=JSON.parse(window.__kwProj.state());for(const m of P.media||[]){delete m.thumb;delete m.peaks}return P}
+async function acPushProject(force){if(!acIn()||!window.__kwProj||isSample||!MEDIA.length||TPV.on)return;
+  const P=acProjectData(),s=JSON.stringify(P);if(!force&&s===AC.lastP)return;if(s.length>2.9e6)return;
+  const name=(SEQ.list.find(x=>!x.tmp)||{}).name||'';const nm=(MEDIA[0]&&MEDIA[0].name?MEDIA[0].name.replace(/\.[^.]+$/,''):name).slice(0,60);
+  await olApi('/rest/v1/user_projects',{method:'POST',prefer:'resolution=merge-duplicates,return=minimal',body:{id:P.pid,name:nm+(SEQ.list.length>1?` (${SEQ.list.filter(x=>!x.tmp).length} Sequence)`:''),data:P,updated_at:new Date().toISOString()}}).then(()=>{AC.lastP=s}).catch(()=>{})}
+const olRowToT=r=>{try{const T=tplClean(r.data);T.id='o'+r.id;T.th=T.en=String(r.title||'').slice(0,60);T.cat='online';T.mine=false;T.online=r;return T}catch(_){return null}};
+async function acRender(tab){const d=$('#acct');if(!d||d.hidden)return;const box=$('#acctBody');const en=LANG==='en';tab=tab||d.dataset.tab||'home';d.dataset.tab=tab;
+  if(!acIn()){box.innerHTML=`<p class="mu">${olT('เข้าสู่ระบบเพื่อใช้คัตไวได้ทุกเครื่อง:','Sign in to use KatWai on all your devices:')}</p>
+    <ul class="acben"><li>☁️ ${olT('ซิงก์โปรเจกต์ (เส้นเวลา ข้อความ เอฟเฟกต์) — ไฟล์วิดีโออยู่ในเครื่องคุณเหมือนเดิม','Sync projects (timeline, text, effects) — your video files stay on your device')}</li><li>⭐ ${olT('ซิงก์เทมเพลตของฉัน','Sync my templates')}</li><li>🌐 ${olT('ชื่อและรูปโปรไฟล์บนเทมเพลตที่โพสต์ในชุมชน','Your name and photo on community templates')}</li><li>❤️ ${olT('ดูเทมเพลตที่โพสต์และถูกใจไว้','See templates you posted and liked')}</li></ul>
+    <button type="button" id="acGoogle" class="acg"><svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>${olT('เข้าสู่ระบบด้วย Google','Continue with Google')}</button>
+    <p class="mu acsmall">${olT('เราใช้แค่ชื่อ อีเมล และรูปโปรไฟล์จาก Google · ไม่เคยอัปโหลดไฟล์วิดีโอของคุณ','We only use your Google name, email and profile photo · your video files are never uploaded')} · <a href="privacy.html" target="_blank" rel="noopener">${olT('นโยบายความเป็นส่วนตัว','Privacy policy')}</a></p>`;return}
+  const p=AC.profile||{},av=httpsUrl(p.avatar_url);
+  const tabs=`<div class="actabs" role="tablist">${[['home',olT('👤 โปรไฟล์','👤 Profile')],['proj',olT('☁️ โปรเจกต์','☁️ Projects')],['posts',olT('📤 ที่ฉันโพสต์','📤 My posts')],['likes',olT('❤️ ที่ถูกใจ','❤️ Liked')]].map(([k,l])=>`<button type="button" role="tab" aria-selected="${k===tab}" data-act-tab="${k}">${l}</button>`).join('')}</div>`;
+  let body='';
+  if(tab==='home')body=`<div class="acme">${av?`<img src="${esc(av)}" alt="" referrerpolicy="no-referrer">`:'<span class="acav">👤</span>'}<div><b>${esc(p.display_name||'')}</b><div class="mu acsmall">${esc(AC.user.email||'')}</div></div></div>
+    <label class="lbl" for="acName">${olT('ชื่อที่แสดงในชุมชน','Name shown in the community')}</label><div class="olrow"><input id="acName" maxlength="40" value="${esc(p.display_name||'')}"><button type="button" id="acSaveName">${olT('บันทึก','Save')}</button></div>
+    <p class="mu acsmall">☁️ ${olT('ซิงก์อัตโนมัติ: โปรเจกต์ที่เปิดอยู่ และเทมเพลตของฉัน','Auto-sync: your open project and My templates')} (${MYT.length})</p>
+    <div class="acts"><button type="button" id="acSync">${olT('🔄 ซิงก์ตอนนี้','🔄 Sync now')}</button><button type="button" id="acOut">${olT('ออกจากระบบ','Sign out')}</button></div>`;
+  else body=`<p class="mu">${olT('กำลังโหลด…','Loading…')}</p>`;
+  box.innerHTML=tabs+`<div id="acTab">${body}</div>`;
+  if(tab==='home')return;
+  const area=$('#acTab');
+  try{if(tab==='proj'){const rows=await olApi('/rest/v1/user_projects?select=id,name,updated_at&order=updated_at.desc&limit=30');const cur=window.__kwProj&&window.__kwProj.pid();
+      area.innerHTML=rows&&rows.length?`<p class="mu acsmall">${olT('เปิดงานจากเครื่องอื่นได้ที่นี่ ถ้าไฟล์วิดีโอไม่อยู่ในเครื่องนี้ ให้นำเข้าไฟล์เดิมอีกครั้ง แอปจะเชื่อมกลับเข้าโปรเจกต์ให้เอง','Open work from another device here. If a video file isn\'t on this device, import the same file again and it links back in.')}</p>`+rows.map(r=>`<div class="acrow"><div><b>${esc(r.name||olT('โปรเจกต์','Project'))}</b><div class="mu acsmall">${esc(new Date(r.updated_at).toLocaleString(en?'en-GB':'th-TH'))}${r.id===cur?olT(' · เปิดอยู่',' · open now'):''}</div></div>${r.id===cur?'':`<button type="button" data-acopen="${esc(r.id)}">${olT('เปิด','Open')}</button><button type="button" data-acdel="${esc(r.id)}" aria-label="${olT('ลบ','Delete')}">✕</button>`}</div>`).join(''):`<p class="mu">${olT('ยังไม่มีโปรเจกต์บนคลาวด์ — นำเข้าคลิปแล้วแอปจะซิงก์ให้เอง','No cloud projects yet — import a clip and it syncs automatically')}</p>`}
+    else if(tab==='posts'){const rows=await olApi('/rest/v1/templates?select=id,author,author_name,author_avatar,title,cat,data,uses,likes,hidden,created_at&author=eq.'+AC.user.id+'&order=created_at.desc&limit=60');acCards(area,rows||[],olT('ยังไม่ได้โพสต์เทมเพลต','No posts yet'))}
+    else if(tab==='likes'){const rows=await olApi('/rest/v1/template_likes?select=templates(id,author,author_name,author_avatar,title,cat,data,uses,likes,created_at)&user_id=eq.'+AC.user.id+'&limit=60');acCards(area,(rows||[]).map(r=>r.templates).filter(Boolean),olT('ยังไม่ได้กดถูกใจเทมเพลต','No liked templates yet'))}}
+  catch(e){area.innerHTML=`<p class="mu">${esc(String(e&&e.message||e))}</p>`}}
+function acCards(area,rows,empty){const L=rows.map(olRowToT).filter(Boolean);AC.cards=L;
+  area.innerHTML=L.length?`<div class="olbody">${L.map(T=>`<div class="tplw"><button type="button" class="tplc" data-acuse="${T.id}" style="background:linear-gradient(150deg,${T.g[0]},${T.g[1]})"><span class="ti">${esc(T.ic)}</span><b>${esc(T.th)}</b><small>❤️ ${+T.online.likes||0} · ${olT('ใช้','used')} ${+T.online.uses||0}${T.online.hidden?olT(' · ถูกซ่อน',' · hidden'):''}</small></button></div>`).join('')}</div>`:`<p class="mu">${empty}</p>`}
+function acHeader(){const b=$('#acBtn');if(!b)return;const av=acIn()&&AC.profile&&httpsUrl(AC.profile.avatar_url);
+  b.innerHTML=acIn()?(av?`<img src="${esc(av)}" alt="" referrerpolicy="no-referrer">`:'👤')+`<span>${esc((AC.profile&&AC.profile.display_name||'').split(' ')[0]||olT('บัญชี','Account'))}</span>`:`👤 <span>${olT('เข้าสู่ระบบ','Sign in')}</span>`;
+  b.title=acIn()?olT('บัญชีของฉัน','My account'):olT('เข้าสู่ระบบด้วย Google','Sign in with Google')}
+async function acAfterLogin(){await acProfile();acHeader();await acSyncTemplates();acPushProject(true);acRender()}
+(function acUI(){if(!olOn())return;
+  const st=document.createElement('style');st.textContent=`#acBtn{display:flex;align-items:center;gap:6px;white-space:nowrap;max-width:160px}#acBtn img{width:22px;height:22px;border-radius:50%;object-fit:cover}#acBtn span{overflow:hidden;text-overflow:ellipsis}
+#acct{position:fixed;inset:0;z-index:70;background:rgba(10,8,14,.8);display:grid;place-items:center;padding:16px}#acct[hidden]{display:none}#acct .card{width:min(460px,100%);max-height:90vh;overflow:auto}
+.acben{margin:6px 0 12px 18px;padding:0;line-height:1.8;font-size:13.5px}.acg{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:44px;background:#fff;color:#1f1f1f;border:1px solid #dadce0;border-radius:99px;font-weight:600}.acg:hover{background:#f6f7f8}
+.acsmall{font-size:12px}.acme{display:flex;gap:12px;align-items:center;margin:4px 0 12px}.acme img,.acav{width:52px;height:52px;border-radius:50%;object-fit:cover;display:grid;place-items:center;background:var(--ln);font-size:26px}
+.actabs{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:10px}.actabs button{min-height:32px;font-size:12.5px;border-radius:99px;padding:0 10px}.actabs button[aria-selected=true]{background:var(--yl);border-color:var(--yl);color:#1b1522;font-weight:700}
+.acrow{display:flex;gap:6px;align-items:center;padding:8px 0;border-bottom:1px solid var(--ln)}.acrow>div{flex:1;min-width:0}.acrow b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#acct .acts{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}`;document.head.appendChild(st);
+  const ex=$('header .pri[data-act="export"]');const b=document.createElement('button');b.id='acBtn';b.type='button';b.dataset.noi18n='';(ex?ex.parentNode:$('header')).insertBefore(b,$('#langBtn')||ex);
+  const d=document.createElement('div');d.id='acct';d.hidden=true;d.setAttribute('role','dialog');d.setAttribute('aria-modal','true');d.setAttribute('aria-labelledby','acctT');d.dataset.noi18n='';
+  d.innerHTML='<div class="card"><h2 id="acctT"></h2><div id="acctBody"></div><div class="acts"><button type="button" id="acClose"></button></div></div>';document.body.appendChild(d);
+  const open=()=>{$('#acctT').textContent=olT('👤 บัญชีคัตไว','👤 KatWai account');$('#acClose').textContent=olT('ปิด','Close');d.hidden=false;acRender('home')};
+  b.addEventListener('click',open);$('#acClose').onclick=()=>{d.hidden=true};d.addEventListener('click',e=>{if(e.target===d)d.hidden=true});
+  d.addEventListener('click',async e=>{const x=e.target.closest('button');if(!x)return;
+    if(x.id==='acGoogle')return acSignIn();if(x.id==='acOut')return acSignOut();
+    if(x.id==='acSync'){x.disabled=true;await acSyncTemplates();await acPushProject(true);x.disabled=false;toast(olT('ซิงก์แล้ว','Synced'));return acRender('home')}
+    if(x.id==='acSaveName'){const nm=$('#acName').value.trim().slice(0,40);await olApi('/rest/v1/profiles?id=eq.'+AC.user.id,{method:'PATCH',prefer:'return=minimal',body:{display_name:nm,updated_at:new Date().toISOString()}}).then(()=>{AC.profile.display_name=nm;try{localStorage.setItem('kw-author',nm)}catch(_){}acHeader();toast(olT('บันทึกชื่อแล้ว','Name saved'))}).catch(err=>toast(String(err&&err.message||err)));return}
+    if(x.dataset.actTab)return acRender(x.dataset.actTab);
+    if(x.dataset.acopen){if(x.dataset.ok!=='1'){x.dataset.ok='1';x.textContent=olT('เปิดแทนงานนี้?','Replace current?');return}
+      try{await acPushProject(true);const rows=await olApi('/rest/v1/user_projects?select=data&id=eq.'+encodeURIComponent(x.dataset.acopen));if(!rows||!rows[0])throw new Error('not found');
+        d.hidden=true;await window.__kwProj.apply(rows[0].data,{replace:true});AC.lastP=JSON.stringify(acProjectData());await window.__kwProj.save(true)}catch(err){toast(String(err&&err.message||err))}return}
+    if(x.dataset.acdel){if(x.dataset.ok!=='1'){x.dataset.ok='1';x.textContent='?';return}
+      await olApi('/rest/v1/user_projects?id=eq.'+encodeURIComponent(x.dataset.acdel),{method:'DELETE'}).catch(()=>{});return acRender('proj')}
+    if(x.dataset.acuse){const T=(AC.cards||[]).find(y=>y.id===x.dataset.acuse);if(!T)return;d.hidden=true;OL.rows.some(y=>y.id===T.id)||OL.rows.push(T);
+      try{setTab('tpl')}catch(_){}await tplPreview(T,{title:'',sub:'',music:$('#tplMus')?$('#tplMus').checked:true});renderTpl()}});
+  acHeader();
+  (async()=>{const back=acFromHash();
+    if(back&&back.error){if(back.error==='identity_already_exists'){toast(olT('บัญชี Google นี้เคยใช้แล้ว — กำลังเข้าสู่ระบบบัญชีนั้น…','This Google account is already registered — signing in to it…'));try{localStorage.removeItem('kw-sb')}catch(_){}setTimeout(()=>{location.href=ONLINE_CFG.url+'/auth/v1/authorize?provider=google&redirect_to='+encodeURIComponent(acBack())},900);return}
+      toast(olT('เข้าสู่ระบบไม่สำเร็จ: ','Sign-in failed: ')+(back.desc||back.error).slice(0,120))}
+    if(!olSession())return acHeader();
+    const u=await acMe().catch(()=>null);
+    if(u&&!u.is_anonymous){await acAfterLogin();if(back&&back.ok)toast(olT(`ยินดีต้อนรับ ${AC.profile&&AC.profile.display_name||''} 👋`,`Welcome, ${AC.profile&&AC.profile.display_name||''} 👋`))}
+    setInterval(()=>{if(acIn()&&!playing&&!exporting)acPushProject(false)},30000);
+    addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&acIn())acPushProject(false)})})();
 })();
 (function tplUI(){
   const nav=$('.mtabs');if(!nav)return;
