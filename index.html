@@ -3428,6 +3428,7 @@ async function applyTemplate(T,o){
 let tplCat='all';
 function renderTpl(){const box=$('#tplGrid');if(!box)return;const en=LANG==='en';
   $('#tplCats').innerHTML=TPL_CATS.filter(([k])=>k!=='mine'||MYT.length).map(([k,th,e])=>`<button type="button" data-tc="${k}" class="${k===tplCat?'on':''}" data-noi18n>${en?e:th}${k==='mine'?` (${MYT.length})`:''}</button>`).join('');
+  if(tplCat==='online')return renderOnline(box);box.dataset.ol='';
   const L=tplAll().filter(T=>tplCat==='all'||T.cat===tplCat);
   box.innerHTML=L.map(T=>`<div class="tplw"><button type="button" class="tplc${TPV.T&&TPV.T.id===T.id?' pv':''}" data-ktpl="${T.id}" title="${esc(tplDesc(T))}" data-noi18n style="background:linear-gradient(150deg,${T.g[0]},${T.g[1]})"><span class="ti">${esc(T.ic)}</span><b>${esc(en?T.en:T.th)}</b><small>${T.shots.length} ${en?'shots':'ช็อต'} · ${Math.round(tplLen(T))}${en?' s':' วิ'} · ${T.bpm} BPM</small></button>${T.mine?`<div class="tpla"><button type="button" data-kexp="${T.id}" title="${en?'Export as file to share':'ส่งออกเป็นไฟล์เพื่อแชร์'}" aria-label="${en?'Export':'ส่งออก'}" data-noi18n>⤓</button><button type="button" data-kdel="${T.id}" title="${en?'Delete':'ลบ'}" aria-label="${en?'Delete':'ลบ'}" data-noi18n>✕</button></div>`:''}</div>`).join('')||`<p class="mu" data-noi18n>${en?'No templates here yet':'ยังไม่มีเทมเพลตในหมวดนี้'}</p>`}
 /* ---------- template preview: like CapCut, see it (on your own footage) before using it ---------- */
@@ -3440,7 +3441,10 @@ function tpvBar(){let b=$('#tpvBar');if(b)return b;b=document.createElement('div
   $('#stage').appendChild(b);
   $('#tpvUse').onclick=()=>tplPreviewEnd(true);$('#tpvX').onclick=()=>tplPreviewEnd(false);return b}
 function tpvLabels(){const en=LANG==='en',T=TPV.T;if(!T)return;$('#tpvName').textContent=(en?'👀 Preview: ':'👀 ตัวอย่าง: ')+(en?T.en:T.th);
-  $('#tpvUse').textContent=en?'✅ Use this template':'✅ ใช้เทมเพลตนี้';$('#tpvX').textContent=en?'✕ Cancel':'✕ ยกเลิก'}
+  $('#tpvUse').textContent=en?'✅ Use this template':'✅ ใช้เทมเพลตนี้';$('#tpvX').textContent=en?'✕ Cancel':'✕ ยกเลิก';
+  const bx=$('#tpvBar .tpvb');bx.querySelectorAll('.olb').forEach(x=>x.remove());
+  if(T.online){const lk=document.createElement('button');lk.type='button';lk.className='olb';lk.textContent='❤️ '+(+T.online.likes||0);lk.title=en?'Like':'ถูกใจ';lk.onclick=()=>olLike(T);
+    const rp=document.createElement('button');rp.type='button';rp.className='olb';rp.textContent='🚩';rp.title=en?'Report':'รายงาน';rp.setAttribute('aria-label',rp.title);rp.onclick=()=>olReport(T);bx.append(lk,rp)}}
 async function tplPreview(T,o){if(TPV.busy)return;TPV.busy=true;
   try{if(playing)pause();
     if(!TPV.on){seqSave();TPV.prev=SEQ.cur;TPV.loop=looping;
@@ -3455,7 +3459,7 @@ async function tplPreview(T,o){if(TPV.busy)return;TPV.busy=true;
   catch(e){toast(String(e&&e.message||e))}
   finally{TPV.busy=false}}
 function tplPreviewEnd(use){if(!TPV.on)return;if(playing)pause();
-  const ti=SEQ.cur,T=TPV.T,tmp=SEQ.list[ti],en=LANG==='en';looping=TPV.loop;TPV.on=false;TPV.T=null;
+  const ti=SEQ.cur,T=TPV.T,tmp=SEQ.list[ti],en=LANG==='en';if(use)olUsed(T);looping=TPV.loop;TPV.on=false;TPV.T=null;
   const b=$('#tpvBar');if(b)b.hidden=true;document.body.classList.remove('tpv');
   if(use&&$('#tplNew').checked){tmp.tmp=false;tmp.name=en?T.en:T.th;U.length=0;R.length=0;updUR();renderSeq();toast(en?`Created “${T.en}” as a new sequence`:`สร้าง “${T.th}” เป็น Sequence ใหม่แล้ว`);return}
   const built=use?{clips:S.clips,texts:S.texts,audios:S.audios,beats:S.beats,beatFx:S.beatFx,bpm:S.bpm,tpl:S.tpl}:null;
@@ -3465,6 +3469,87 @@ function tplPreviewEnd(use){if(!TPV.on)return;if(playing)pause();
 #tpvBar[hidden]{display:none}#tpvBar .tpvb{display:flex;gap:6px}#tpvBar button{min-height:34px;white-space:nowrap}#tpvName{font-weight:700;max-width:min(240px,40vw);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 body.tpv #seqBar [data-sq]{pointer-events:none;opacity:.5}.tplc.pv{box-shadow:0 0 0 3px var(--yl),0 8px 20px rgba(0,0,0,.4)}`;document.head.appendChild(st);
   document.addEventListener('keydown',e=>{if(TPV.on&&e.key==='Escape'){e.preventDefault();tplPreviewEnd(false)}},true)})();
+TPL_CATS.splice(1,0,['online','🌐 ชุมชน','🌐 Community']);
+/* ---------- community templates (online): post your edit as a template, use other people's ---------- */
+const ONLINE_CFG=(typeof window!=='undefined'&&window.KATWAI_ONLINE)||{url:'',key:''};
+const OL={rows:[],sort:'likes',q:'',busy:false,err:'',loaded:false,me:null,liked:new Set((()=>{try{return JSON.parse(localStorage.getItem('kw-liked')||'[]')}catch(_){return[]}})())};
+const olOn=()=>!!(ONLINE_CFG.url&&ONLINE_CFG.key&&/^https:\/\//.test(ONLINE_CFG.url));
+const olT=(th,en)=>LANG==='en'?en:th;
+async function olAuth(){let s=null;try{s=JSON.parse(localStorage.getItem('kw-sb')||'null')}catch(_){}
+  const now=Date.now()/1000,H={'apikey':ONLINE_CFG.key,'Content-Type':'application/json'};
+  if(s&&s.access_token&&s.expires_at-60>now){OL.me=s.uid;return s.access_token}
+  let r;
+  if(s&&s.refresh_token)r=await fetch(ONLINE_CFG.url+'/auth/v1/token?grant_type=refresh_token',{method:'POST',headers:H,body:JSON.stringify({refresh_token:s.refresh_token})}).catch(()=>null);
+  if(!r||!r.ok)r=await fetch(ONLINE_CFG.url+'/auth/v1/signup',{method:'POST',headers:H,body:JSON.stringify({data:{}})}).catch(()=>null);
+  if(!r)throw new Error(olT('เชื่อมต่อเซิร์ฟเวอร์เทมเพลตไม่ได้ — ตรวจอินเทอร์เน็ต','Can\'t reach the template server — check your internet'));
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok||!j.access_token)throw new Error(olT('ล็อกอินชุมชนไม่สำเร็จ (เจ้าของแอปต้องเปิด Anonymous Sign-Ins ใน Supabase)','Community sign-in failed (the app owner must enable Anonymous Sign-Ins in Supabase)'));
+  s={access_token:j.access_token,refresh_token:j.refresh_token,expires_at:now+(j.expires_in||3600),uid:j.user&&j.user.id};
+  try{localStorage.setItem('kw-sb',JSON.stringify(s))}catch(_){}OL.me=s.uid;return s.access_token}
+async function olApi(path,o){o=o||{};const tk=await olAuth();
+  const r=await fetch(ONLINE_CFG.url+path,{method:o.method||'GET',headers:Object.assign({'apikey':ONLINE_CFG.key,'Authorization':'Bearer '+tk,'Content-Type':'application/json'},o.prefer?{Prefer:o.prefer}:{}),body:o.body?JSON.stringify(o.body):undefined}).catch(()=>null);
+  if(!r)throw new Error(olT('เชื่อมต่อเซิร์ฟเวอร์เทมเพลตไม่ได้','Can\'t reach the template server'));
+  if(r.status===401){try{localStorage.removeItem('kw-sb')}catch(_){}}
+  const tx=await r.text();let j=null;try{j=tx?JSON.parse(tx):null}catch(_){}
+  if(!r.ok){const m=(j&&(j.message||j.msg))||tx||'';throw new Error(/rate_limit/.test(m)?olT('วันนี้โพสต์ครบ 10 เทมเพลตแล้ว ลองใหม่พรุ่งนี้','You\'ve posted 10 templates today — try again tomorrow'):olT('เซิร์ฟเวอร์ตอบผิดพลาด ','Server error ')+r.status)}
+  return j}
+async function olLoad(){if(!olOn()||OL.busy)return;OL.busy=true;OL.err='';renderTpl();
+  try{const q=OL.q.replace(/[^\p{L}\p{M}\p{N} _-]/gu,'').trim().slice(0,40);
+    const order={likes:'likes.desc,uses.desc,created_at.desc',new:'created_at.desc',uses:'uses.desc,likes.desc'}[OL.sort];
+    const rows=await olApi(`/rest/v1/templates?select=id,author,author_name,title,cat,data,uses,likes,created_at&order=${order}&limit=60`+(q?`&title=ilike.*${encodeURIComponent(q)}*`:''));
+    OL.rows=(rows||[]).map(r=>{try{const T=tplClean(r.data);T.id='o'+r.id;T.th=T.en=String(r.title||'').slice(0,60);T.cat='online';T.mine=false;T.online=r;return T}catch(_){return null}}).filter(Boolean);OL.loaded=true}
+  catch(e){OL.err=String(e&&e.message||e)}
+  finally{OL.busy=false;renderTpl()}}
+function renderOnline(box){const en=LANG==='en';
+  if(!olOn()){box.innerHTML=`<div class="olnote" data-noi18n><b>${olT('🌐 ชุมชนเทมเพลตยังไม่เปิด','🌐 Community templates aren\'t set up yet')}</b><p>${olT('เจ้าของแอปต้องเชื่อมฐานข้อมูลออนไลน์ (Supabase) ก่อน แล้วทุกคนจะโพสต์และใช้เทมเพลตของกันและกันได้','The app owner needs to connect the online database (Supabase) first. Then everyone can post and use each other\'s templates.')}</p></div>`;return}
+  const head=`<div class="olhead" data-noi18n><button type="button" id="olPost" class="pri">${olT('🌐 โพสต์งานนี้เป็นเทมเพลต','🌐 Post this edit as a template')}</button>
+    <div class="olrow"><input id="olQ" type="search" maxlength="40" value="${esc(OL.q)}" placeholder="${olT('ค้นหาเทมเพลต…','Search templates…')}" aria-label="${olT('ค้นหาเทมเพลต','Search templates')}">
+    <select id="olSort" aria-label="${olT('เรียงตาม','Sort by')}"><option value="likes"${OL.sort==='likes'?' selected':''}>${olT('❤️ ยอดนิยม','❤️ Popular')}</option><option value="new"${OL.sort==='new'?' selected':''}>${olT('🆕 ใหม่ล่าสุด','🆕 Newest')}</option><option value="uses"${OL.sort==='uses'?' selected':''}>${olT('🔥 ใช้มากสุด','🔥 Most used')}</option></select></div></div>`;
+  let body;
+  if(OL.busy&&!OL.rows.length)body=`<p class="mu" data-noi18n>${olT('กำลังโหลด…','Loading…')}</p>`;
+  else if(OL.err)body=`<p class="mu olerr" data-noi18n>${esc(OL.err)} <button type="button" id="olRetry">${olT('ลองใหม่','Retry')}</button></p>`;
+  else if(!OL.rows.length)body=`<p class="mu" data-noi18n>${olT('ยังไม่มีเทมเพลตในชุมชน เป็นคนแรกที่โพสต์เลย!','No community templates yet — be the first to post one!')}</p>`;
+  else body=OL.rows.map(T=>{const r=T.online,mine=OL.me&&r.author===OL.me;return`<div class="tplw"><button type="button" class="tplc${TPV.T&&TPV.T.id===T.id?' pv':''}" data-ktpl="${T.id}" title="${esc(tplDesc(T))}" data-noi18n style="background:linear-gradient(150deg,${T.g[0]},${T.g[1]})"><span class="ti">${esc(T.ic)}</span><b>${esc(T.th)}</b><small>❤️ ${+r.likes||0} · ${olT('ใช้','used')} ${+r.uses||0} · ${esc(r.author_name||olT('ไม่ระบุชื่อ','anonymous'))}</small></button>${mine?`<div class="tpla"><button type="button" data-odel="${esc(r.id)}" title="${olT('ลบโพสต์ของฉัน','Delete my post')}" aria-label="${olT('ลบ','Delete')}" data-noi18n>✕</button></div>`:''}</div>`}).join('');
+  let ob=box.querySelector('#olBody');
+  if(!ob||box.dataset.ol!==LANG){box.dataset.ol=LANG;box.innerHTML=head+'<div id="olBody" class="olbody"></div>';ob=box.querySelector('#olBody')}
+  ob.innerHTML=body;
+  if(!OL.loaded&&!OL.busy&&!OL.err)olLoad()}
+/* post: the template is built from your current sequence, checked, then sent */
+function olPostForm(){if(!olOn())return;let T;try{T=tplFromEdit(SEQ.list[SEQ.cur].name||'')}catch(e){return toast(String(e&&e.message||e))}
+  let d=$('#olForm');if(d)d.remove();d=document.createElement('div');d.id='olForm';d.setAttribute('role','dialog');d.setAttribute('aria-modal','true');d.dataset.noi18n='';
+  const cats=TPL_CATS.filter(([k])=>!['all','mine','ref','online'].includes(k));let who='';try{who=localStorage.getItem('kw-author')||''}catch(_){}
+  d.innerHTML=`<div class="card"><h2>${olT('🌐 โพสต์เป็นเทมเพลตชุมชน','🌐 Post as a community template')}</h2>
+  <p class="mu">${olT(`จาก “${esc(SEQ.list[SEQ.cur].name)}”: ${T.shots.length} ช็อต · ${tplLen(T).toFixed(1)} วิ — โพสต์เฉพาะจังหวะตัด ทรานซิชัน เอฟเฟกต์ ข้อความ และเพลง ไม่มีวิดีโอหรือรูปของคุณ`,`From “${esc(SEQ.list[SEQ.cur].name)}”: ${T.shots.length} shots · ${tplLen(T).toFixed(1)} s — only the cut rhythm, transitions, effects, text and music style are posted, never your videos or photos`)}</p>
+  <label class="lbl" for="olName">${olT('ชื่อเทมเพลต','Template name')}</label><input id="olName" maxlength="60" value="${esc(SEQ.list[SEQ.cur].name||'')}">
+  <label class="lbl" for="olWho">${olT('ชื่อผู้สร้าง (แสดงต่อสาธารณะ)','Creator name (shown publicly)')}</label><input id="olWho" maxlength="40" value="${esc(who)}" placeholder="${olT('เช่น @ชื่อติ๊กต็อก','e.g. @your_tiktok')}">
+  <label class="lbl" for="olCat">${olT('หมวด','Category')}</label><select id="olCat">${cats.map(([k,th,e])=>`<option value="${k}">${LANG==='en'?e:th}</option>`).join('')}</select>
+  <label class="tplck"><input type="checkbox" id="olOk"> ${olT('ยืนยันว่าเป็นงานที่ฉันทำเอง ไม่ลอกเทมเพลตที่มีลิขสิทธิ์ และข้อความไม่หยาบคาย/ไม่ผิดกฎหมาย','I confirm this is my own work, not a copy of a copyrighted template, and the text isn\'t offensive or illegal')}</label>
+  <div class="acts"><button type="button" id="olSend" class="pri">${olT('โพสต์','Post')}</button><button type="button" id="olCancel">${olT('ยกเลิก','Cancel')}</button></div></div>`;
+  document.body.appendChild(d);$('#olName').focus();
+  const close=()=>d.remove();$('#olCancel').onclick=close;d.addEventListener('click',e=>{if(e.target===d)close()});
+  $('#olSend').onclick=async()=>{const name=$('#olName').value.trim().slice(0,60),who=$('#olWho').value.trim().slice(0,40);
+    if(!name)return toast(olT('ใส่ชื่อเทมเพลตก่อน','Enter a template name'));if(!$('#olOk').checked)return toast(olT('ติ๊กยืนยันก่อนโพสต์','Tick the confirmation first'));
+    const b=$('#olSend');b.disabled=true;b.textContent=olT('กำลังโพสต์…','Posting…');
+    try{try{localStorage.setItem('kw-author',who)}catch(_){}
+      const data=Object.assign({},T,{th:name,en:name});delete data.id;delete data.mine;delete data.cat;delete data.online;
+      await olApi('/rest/v1/templates',{method:'POST',prefer:'return=minimal',body:{title:name,author_name:who,cat:$('#olCat').value,data}});
+      close();OL.sort='new';OL.loaded=false;tplCat='online';renderTpl();toast(olT(`โพสต์ “${name}” แล้ว ทุกคนใช้ได้ทันที`,`Posted “${name}” — everyone can use it now`))}
+    catch(e){toast(String(e&&e.message||e));b.disabled=false;b.textContent=olT('โพสต์','Post')}}}
+async function olLike(T){const r=T.online;if(OL.liked.has(r.id))return toast(olT('คุณกดถูกใจแล้ว','You already liked this'));
+  try{const n=await olApi('/rest/v1/rpc/like_template',{method:'POST',body:{tid:r.id}});r.likes=typeof n==='number'?n:(r.likes||0)+1;OL.liked.add(r.id);try{localStorage.setItem('kw-liked',JSON.stringify([...OL.liked].slice(-500)))}catch(_){}tpvLabels();renderTpl();toast('❤️')}catch(e){toast(String(e&&e.message||e))}}
+async function olReport(T){const why=prompt(olT('รายงานเทมเพลตนี้เพราะอะไร? (เช่น ข้อความไม่เหมาะสม ลอกงานคนอื่น)','Why are you reporting this template? (e.g. offensive text, copied work)'),'');if(why==null)return;
+  try{await olApi('/rest/v1/rpc/report_template',{method:'POST',body:{tid:T.online.id,reason:why.slice(0,200)}});toast(olT('ส่งรายงานแล้ว ขอบคุณครับ','Report sent — thank you'))}catch(e){toast(String(e&&e.message||e))}}
+function olUsed(T){if(T&&T.online)olApi('/rest/v1/rpc/use_template',{method:'POST',body:{tid:T.online.id}}).catch(()=>{})}
+(function olUI(){const st=document.createElement('style');st.textContent=`.olhead,.olnote,.olerr,.olbody{grid-column:1/-1}.olbody{display:grid;grid-template-columns:1fr 1fr;gap:8px}.olhead{display:grid;gap:6px}.olrow{display:flex;gap:6px}.olrow input{flex:1;min-width:0}.olnote{padding:12px;border:1px dashed var(--ln);border-radius:12px;font-size:13px;line-height:1.55}.olnote p{margin:6px 0 0;color:var(--mu)}
+#olForm{position:fixed;inset:0;z-index:70;background:rgba(10,8,14,.8);display:grid;place-items:center;padding:16px}#olForm .card{width:min(440px,100%);max-height:90vh;overflow:auto}#olForm input,#olForm select{width:100%;margin-bottom:6px}#olForm .acts{display:flex;gap:6px;margin-top:10px}
+#tpvBar .olb{min-height:34px}`;document.head.appendChild(st);
+  document.addEventListener('click',e=>{const p=e.target.closest('#tplGrid');if(!p)return;
+    if(e.target.closest('#olPost'))return olPostForm();if(e.target.closest('#olRetry')){OL.loaded=false;return olLoad()}
+    const d=e.target.closest('[data-odel]');if(d){if(d.dataset.ok!=='1'){d.dataset.ok='1';d.textContent='?';setTimeout(()=>{if(d.isConnected){d.dataset.ok='';d.textContent='✕'}},2500);return}
+      olApi('/rest/v1/templates?id=eq.'+encodeURIComponent(d.dataset.odel),{method:'DELETE'}).then(()=>{OL.rows=OL.rows.filter(T=>T.online.id!==d.dataset.odel);renderTpl();toast(olT('ลบโพสต์แล้ว','Post deleted'))}).catch(err=>toast(String(err&&err.message||err)))}});
+  document.addEventListener('change',e=>{if(e.target.id==='olSort'){OL.sort=e.target.value;OL.loaded=false;olLoad()}});
+  let qt=0;document.addEventListener('input',e=>{if(e.target.id==='olQ'){clearTimeout(qt);OL.q=e.target.value;qt=setTimeout(()=>{OL.loaded=false;olLoad()},450)}});
+})();
 (function tplUI(){
   const nav=$('.mtabs');if(!nav)return;
   const tb=document.createElement('button');tb.setAttribute('role','tab');tb.dataset.tab='tpl';tb.setAttribute('aria-selected','false');tb.innerHTML='<span>🧩</span>เทมเพลต';
@@ -3501,7 +3586,7 @@ body.tpv #seqBar [data-sq]{pointer-events:none;opacity:.5}.tplc.pv{box-shadow:0 
       toast(en()?'Choose a sample clip — the app analyses it, then press this button again':'เลือกคลิปตัวอย่าง แอปจะวิเคราะห์ให้ เสร็จแล้วกดปุ่มนี้อีกครั้ง');rf.click();return}
     if(e.target.closest('#tplImp')){$('#tplFile').click();return}
     if(e.target.closest('#tplExpAll')){if(!MYT.length)return toast(en()?'You have no templates of your own yet':'ยังไม่มีเทมเพลตของคุณ');tplExport(MYT,'katwai-templates');return}
-    const b=e.target.closest('[data-ktpl]');if(!b)return;const T=tplAll().find(y=>y.id===b.dataset.ktpl);if(!T)return;
+    const b=e.target.closest('[data-ktpl]');if(!b)return;const T=tplAll().concat(OL.rows).find(y=>y.id===b.dataset.ktpl);if(!T)return;
     if(playing)pause();b.disabled=true;const sm=b.querySelector('small'),old=sm.textContent;sm.textContent=en()?'Building…':'กำลังสร้าง…';
     try{await tplPreview(T,{title:$('#tplT').value.trim(),sub:$('#tplS').value.trim(),music:$('#tplMus').checked});renderTpl()}
     catch(err){toast((en()?'Template failed: ':'ใช้เทมเพลตไม่สำเร็จ: ')+(err&&err.message||err))}
