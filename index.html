@@ -749,9 +749,11 @@ function spTab(c){const P=curvePts(c);if(!P)return null;const key=c.curve+'|'+c.
   const L=c.out-c.in;T=new Float64Array(SPK+1);for(let k=0;k<SPK;k++){const a=spCv(P,k/SPK),b=spCv(P,(k+1)/SPK);T[k+1]=T[k]+(L/SPK)*(1/a+1/b)/2/c.speed}
   if(spCache.size>200)spCache.clear();spCache.set(key,T);return T}
 const cdur=c=>{const T=spTab(c);return T?T[SPK]:(c.out-c.in)/c.speed};
-function srcAt(c,l){const T=spTab(c);if(!T)return c.in+l*c.speed;l=clamp(l,0,T[SPK]);let lo=0,hi=SPK;while(hi-lo>1){const m=(lo+hi)>>1;T[m]<=l?lo=m:hi=m}
+function srcAt(c,l){const s0=srcAt0(c,l);return c.rev?c.in+c.out-s0:s0}
+function srcAt0(c,l){const T=spTab(c);if(!T)return c.in+l*c.speed;l=clamp(l,0,T[SPK]);let lo=0,hi=SPK;while(hi-lo>1){const m=(lo+hi)>>1;T[m]<=l?lo=m:hi=m}
   const f=(l-T[lo])/Math.max(1e-9,T[hi]-T[lo]);return c.in+(lo+f)/SPK*(c.out-c.in)}
-function tlAt(c,src){const T=spTab(c);if(!T)return(src-c.in)/c.speed;const u=clamp((src-c.in)/Math.max(1e-6,c.out-c.in),0,1)*SPK,i=Math.min(SPK-1,Math.floor(u));return T[i]+(T[i+1]-T[i])*(u-i)}
+function tlAt(c,src){return tlAt0(c,c.rev?c.in+c.out-src:src)}
+function tlAt0(c,src){const T=spTab(c);if(!T)return(src-c.in)/c.speed;const u=clamp((src-c.in)/Math.max(1e-6,c.out-c.in),0,1)*SPK,i=Math.min(SPK-1,Math.floor(u));return T[i]+(T[i+1]-T[i])*(u-i)}
 function rateAt(c,l){const P=curvePts(c);if(!P)return c.speed;return c.speed*spCv(P,(srcAt(c,l)-c.in)/Math.max(1e-6,c.out-c.in))}
 const spLabel=c=>(c.curve&&CURVES[c.curve]?'〰 '+CURVES[c.curve][0]+(c.speed!==1?' '+c.speed+'x':''):c.speed!==1?c.speed+'x':'');
 const starts=()=>{let s=0;return S.clips.map(c=>{const r=s;s+=cdur(c);return r})};
@@ -797,7 +799,7 @@ function sync(){
   const a=clipAt(t);
   S.clips.forEach((c,i)=>{const e=elFor(c);if(!e)return;
     if(a&&a.c===c){const FZ=fastFor(c);if(FZ&&FZ.frames){if(!e.paused)e.pause();setVol(e,0);fastAudio(c,a.s,FZ);return}if(FZ&&FZ.audio){fastAudio(c,a.s,FZ)}else stopFast(c.id);
-      const want=srcAt(c,t-a.s),rr=rateAt(c,t-a.s),pr=clamp(rr,.0625,16);if(rr>16){if(!e.paused)e.pause();setVol(e,0);if(!e.seeking&&e._shown!==false&&Math.abs(e.currentTime-want)>.04){e._shown=false;e.currentTime=want;poke()}return}if(Math.abs(e.playbackRate-pr)>.01)e.playbackRate=pr;if('preservesPitch' in e)e.preservesPitch=c.pitch!==false;setVol(e,FZ&&FZ.audio?0:c.vol);
+      const want=srcAt(c,t-a.s),rr=rateAt(c,t-a.s),pr=clamp(rr,.0625,16);if(rr>16||c.rev){if(!e.paused)e.pause();setVol(e,0);if(!e.seeking&&e._shown!==false&&Math.abs(e.currentTime-want)>.04){e._shown=false;e.currentTime=want;poke()}return}if(Math.abs(e.playbackRate-pr)>.01)e.playbackRate=pr;if('preservesPitch' in e)e.preservesPitch=c.pitch!==false;setVol(e,FZ&&FZ.audio?0:c.vol*kfVol(c,t-a.s));
       if(playing){if(!e.seeking&&Math.abs(e.currentTime-want)>.3)e.currentTime=want;if(e.paused)e.play().catch(()=>{})}
       else{if(!e.paused)e.pause();if(!e.seeking&&Math.abs(e.currentTime-want)>.03)e.currentTime=want}}
     else{stopFast(c.id);if(!e.paused)e.pause();if(a&&i===a.i+1&&!e.seeking&&Math.abs(e.currentTime-c.in)>.05)e.currentTime=c.in;
@@ -808,10 +810,10 @@ function sync(){
   for(const x of S.stickers){const m=x.mediaId&&M(x.mediaId);if(!m||m.kind!=='video')continue;const e=elFor(x);if(!e)continue;const l=t-x.start,on=l>=0&&l<x.dur,want=(x.in||0)+Math.max(0,l)%Math.max(.1,(m.dur||x.dur)-(x.in||0));
     if(on&&playing){setVol(e,x.vol||0);if(!e.seeking&&Math.abs(e.currentTime-want)>.3)e.currentTime=want;if(e.paused)e.play().catch(()=>{})}else{if(!e.paused)e.pause();if(on&&!e.seeking&&Math.abs(e.currentTime-want)>.05)e.currentTime=want}}
   for(const x of S.audios){const e=elFor(x);if(!e)continue;const d=x.out-x.in,l=t-x.start;const FZ=x.vfx&&x.vfx!=='none'?fastFor(AUP(x)):null;
-    if(playing&&l>=0&&l<d&&t<T){const want=x.in+l;if(!e.seeking&&Math.abs(e.currentTime-want)>.3)e.currentTime=want;let g=x.vol;if(x.fin>0&&l<x.fin)g*=l/x.fin;const left=Math.min(d-l,T-t);if(x.fout>0&&left<x.fout)g*=left/x.fout;if(FZ&&FZ.audio){fastAudio(x,x.start,FZ,g);g=0}else stopFast(x.id);setVol(e,g);if(e.paused)e.play().catch(()=>{})}
+    if(playing&&l>=0&&l<d&&t<T){const want=x.in+l;if(!e.seeking&&Math.abs(e.currentTime-want)>.3)e.currentTime=want;let g=x.vol*kfVol(x,l)*duckAt(x,t);if(x.fin>0&&l<x.fin)g*=l/x.fin;const left=Math.min(d-l,T-t);if(x.fout>0&&left<x.fout)g*=left/x.fout;if(FZ&&FZ.audio){fastAudio(x,x.start,FZ,g);g=0}else stopFast(x.id);setVol(e,g);if(e.paused)e.play().catch(()=>{})}
     else{stopFast(x.id);if(!e.paused)e.pause()}}
 }
-function stall(){const a=clipAt(t);if(!a||a.c.kind!=='video')return false;const e=els.get(a.c.id);if(rateAt(a.c,t-a.s)>16)return false;return !!e&&(e.seeking||e.readyState<2)}
+function stall(){const a=clipAt(t);if(!a||a.c.kind!=='video')return false;const e=els.get(a.c.id);if(rateAt(a.c,t-a.s)>16||a.c.rev)return false;return !!e&&(e.seeking||e.readyState<2)}
 
 /* ---------- drawing ---------- */
 const fstr=c=>`brightness(${c.br}) contrast(${c.ct}) saturate(${c.sa}) ${PRE[c.pre]?PRE[c.pre][1]:''}`;
@@ -912,11 +914,12 @@ function drawClip(c,l){if(c.cutMask&&l<c.cutDur&&drawCut(c,l))return;
   else if(c.kind==='video'){const e=elFor(c);
     if(e&&e.readyState>=2&&!e.seeking){src=e;sw=e.videoWidth;sh=e.videoHeight;
       /* keep the last decoded frame: very fast speeds (over 16x) jump between frames by seeking, and a seeking video has no picture */
-      if(c.speed>8||curvePts(c)){let h=HOLD.get(c.id);const k=Math.min(1,720/Math.max(sw,sh));if(!h){h=document.createElement('canvas');HOLD.set(c.id,h)}
+      if(c.speed>8||c.rev||curvePts(c)){let h=HOLD.get(c.id);const k=Math.min(1,720/Math.max(sw,sh));if(!h){h=document.createElement('canvas');HOLD.set(c.id,h)}
         const w=Math.round(sw*k),hh=Math.round(sh*k);if(h.width!==w||h.height!==hh){h.width=w;h.height=hh}h.getContext('2d').drawImage(e,0,0,w,hh);h._t=e.currentTime;e._shown=true}}
     else{const h=HOLD.get(c.id);if(h&&h.width){src=h;sw=h.width;sh=h.height}else if(e&&e.readyState>=2){src=e;sw=e.videoWidth;sh=e.videoHeight}}}
   else if(c.kind==='image'&&m&&m.img){src=m.img;sw=m.img.naturalWidth;sh=m.img.naturalHeight}
   if(src&&(c.crl||c.crr||c.crt||c.crb)){const r2=cropSrc(c,src,sw,sh);src=r2[0];sw=r2[1];sh=r2[2]}
+  if(src&&c.seg){const r3=segFrame(c,src,sw,sh,c.kind==='image'?'img':(src.currentTime!=null?src.currentTime:l).toFixed(3));if(r3){src=r3;sw=r3.width;sh=r3.height}}
   if(src&&btOn(c)){const bk=c.kind==='image'?'img':(src.currentTime!=null?src.currentTime:l).toFixed(3);const bc=beauty(c,src,sw,sh,bk);if(bc){src=bc;sw=bc.width;sh=bc.height}}
   if(c.key&&c.bgf){ctx.save();ctx.fillStyle=c.bgf;ctx.fillRect(0,0,W,H);ctx.restore()}
   let al=1,sc=c.zoom,dx=0,dy=0,rot=0,blurX=0;const ia=c.tdur>0?Math.min(c.tdur,Math.max(.1,d-.2)):Math.min(.45,d/2),p=l/ia,q=E(p),inT=l<ia;
@@ -936,6 +939,7 @@ function drawClip(c,l){if(c.cutMask&&l<c.cutDur&&drawCut(c,l))return;
       case'rotate':rot+=z*.6;al*=qo;break;case'spin':rot+=z*Math.PI*2;sc*=1-.7*z;break;case'blurout':blurX=Math.max(blurX,30*z);al*=qo;break;case'flipout':sxm=Math.max(.02,qo);break}}
     switch(c.acmb){case'rock':rot+=Math.sin(l*4)*.05;break;case'pulse':sc*=1+.05*Math.max(0,Math.sin(l*7));break;case'wobble':dx+=Math.sin(l*5)*W*.02;break;case'zoomloop':sc*=1+.07*(.5-.5*Math.cos(l*2.2));break;case'sway':rot+=Math.sin(l*2)*.035;dx+=Math.sin(l*2)*W*.01;break;
       case'heart':{const ph=(l%1);sc*=1+(ph<.12?.07*ph/.12:ph<.24?.07-.05*(ph-.12)/.12:ph<.36?.02+.05*(ph-.24)/.12:ph<.5?.07*(1-(ph-.36)/.14):0);break}case'float':dy+=Math.sin(l*1.8)*H*.012;break;case'tilt':rot+=Math.sin(l*.9)*.04;break;case'shake':dx+=Math.sin(l*41)*W*.008;dy+=Math.cos(l*37)*H*.006;break;case'kenburns':sc*=1.04+.1*(l/d);dx+=(l/d-.5)*W*.06;break}}
+  if(c.kf&&c.kf.length){const K=kfAt(c,l);sc*=K.s;dx+=K.x*W;dy+=K.y*H;rot+=K.r*Math.PI/180;al*=K.o}
   let bfl=0,brgb=0;if(S.beatFx&&S.beatFx!=='none'&&S.beats&&S.beats.length){let lo=0,hi=S.beats.length-1,bt=-1;while(lo<=hi){const mid=(lo+hi)>>1;if(S.beats[mid]<=t){bt=S.beats[mid];lo=mid+1}else hi=mid-1}
     if(bt>=0){const e2=t-bt;const v=Math.exp(-e2*9);switch(S.beatFx){case'pulse':sc*=1+.07*v;break;case'flash':bfl=.55*Math.exp(-e2*14);break;case'shake':dx+=Math.sin(e2*80)*W*.025*v;dy+=Math.cos(e2*70)*H*.015*v;break;case'zoomcut':sc*=1+.14*Math.exp(-e2*5);break;case'rgb':brgb=v;break}}}
   const i=c.fxi==null?.7:c.fxi;
@@ -976,7 +980,7 @@ function drawText(x,l){
   const F2=x.font2||x.font,f1=`${fw(x.font)} ${size}px "${x.font}",sans-serif`,f2=`${fw(F2)} ${size}px "${F2}",sans-serif`;
   const RUNS=z=>z.split(/([\u0E00-\u0E7F]+)/).filter(Boolean).map(q=>[q,/[\u0E00-\u0E7F]/.test(q)?f1:f2]);
   const mw=z=>{let w=0;for(const[q,f]of RUNS(z)){ctx.font=f;w+=ctx.measureText(q).width}return w};
-  let TW=null;const dl=(z,y,st)=>{let xx=-(TW!=null?TW:mw(z))/2;for(const[q,f]of RUNS(z)){ctx.font=f;if(st)ctx.strokeText(q,xx,y);else ctx.fillText(q,xx,y);xx+=ctx.measureText(q).width}};
+  let TW=null;const dl=(z,y,st)=>{if(x.arc&&x.anim!=='type'&&arcDraw(x,z,y,st,RUNS))return;let xx=-(TW!=null?TW:mw(z))/2;for(const[q,f]of RUNS(z)){ctx.font=f;if(st)ctx.strokeText(q,xx,y);else ctx.fillText(q,xx,y);xx+=ctx.measureText(q).width}};
   let s=x.text;if(x.anim==='type'){const n=segG?[...segG.segment(s)].map(g=>g.segment):[...s];const nv=n.filter(z=>z.trim()).length||1;let want=Math.ceil(nv*clamp(l/(x.td>0?x.td:Math.min(1.4,x.dur*.6)),0,1)),out='';for(const z of n){if(z.trim()){if(want<=0)break;want--}out+=z}s=out}
   const lines=wrap(s||' ',W*.86,mw),lh=size*1.25,full=wrap(x.text||' ',W*.86,mw);let bw=0;full.forEach(z=>bw=Math.max(bw,mw(z)));
   const bh=lh*full.length,pad=size*.32,cx=x.x*W,cy=x.y*H;let sc=1,al=1,oy=0;const p=clamp(l/.35,0,1);
@@ -991,6 +995,7 @@ function drawText(x,l){
   if(x.anim==='heart'){sc=Math.max(.01,backOut(p))*(1+.08*Math.exp(-((l*1.6)%1)*5))}
   if(x.anim==='rainbow'){sc=Math.max(.01,backOut(p))}
   if(x.anim!=='none'&&x.dur-l<.25)al*=Math.max(0,(x.dur-l)/.25);
+  {const K=kfAt(x,l);al*=K.o;ox+=K.x*W;oy+=K.y*H;rot+=K.r*Math.PI/180;sc*=K.s}
   ctx.globalAlpha=al;ctx.translate(cx+ox,cy+oy);ctx.rotate(rot);ctx.scale(sc,sc);
   if(x.style==='warn'){const bx=-bw/2-pad,by=-bh/2-pad*.7,ww=bw+pad*2,hh=bh+pad*1.4,b=size*.16;
     ctx.save();ctx.beginPath();ctx.rect(bx,by,ww,hh);ctx.clip();ctx.fillStyle='#ffd400';ctx.fillRect(bx,by,ww,hh);ctx.fillStyle='#111';const st=size*.35;for(let s=bx-hh;s<bx+ww+hh;s+=st*2){ctx.beginPath();ctx.moveTo(s,by+hh);ctx.lineTo(s+st,by+hh);ctx.lineTo(s+st+hh,by);ctx.lineTo(s+hh,by);ctx.closePath();ctx.fill()}ctx.restore();
@@ -1016,7 +1021,7 @@ function drawSticker(x,l){if(x.pk)return drawPack(x,l);const m=M(x.mediaId);if(!
   if(x.key){const b2=beauty(Object.assign({},x,{_stk:1,kind:'image'}),im,iw,ih,'s'+(im.currentTime||0));if(b2){im=b2;iw=b2.width;ih=b2.height}}
   const k=W/1080,w=x.w*W,h=x.shape==='circle'?w:w*ih/iw,cx=x.x*W,cy=x.y*H;
   let sc=1,al=1;const p=clamp(l/.35,0,1);if(x.anim==='pop')sc=Math.max(.01,backOut(p));if(x.anim==='fade')al=p;if(x.anim!=='none'&&x.dur-l<.25)al*=Math.max(0,(x.dur-l)/.25);
-  const mv=motion(x.mo,l);ctx.save();ctx.globalAlpha=al*mv.al*(x.op==null?1:x.op);ctx.globalCompositeOperation=x.blend||'source-over';ctx.translate(cx+mv.dx*w,cy+mv.dy*w);ctx.rotate(mv.rot);ctx.scale(sc*mv.sx,sc*mv.sy);
+  const mv=motion(x.mo,l),KF=kfAt(x,l);ctx.save();ctx.globalAlpha=al*KF.o*mv.al*(x.op==null?1:x.op);ctx.globalCompositeOperation=x.blend||'source-over';ctx.translate(cx+mv.dx*w+KF.x*W,cy+mv.dy*w+KF.y*H);ctx.rotate(mv.rot+KF.r*Math.PI/180);ctx.scale(sc*KF.s*mv.sx,sc*KF.s*mv.sy);
   const bl=x.blend&&x.blend!=='source-over';if(x.shape==='none'||x.key||bl){if(!bl){ctx.shadowColor='rgba(0,0,0,.35)';ctx.shadowBlur=w*.05;ctx.shadowOffsetY=w*.02}else if(x.shape==='round'||x.shape==='circle'){rr(-w/2,-h/2,w,h,x.shape==='circle'?w/2:w*.08);ctx.clip()}ctx.drawImage(im,-w/2,-h/2,w,h);ctx.restore();x._box=[cx-w/2,cy-h/2,w,h]}
   else{const b=Math.max(4*k,w*.035),r=x.shape==='circle'?w/2:x.shape==='round'?w*.08:0;
   ctx.shadowColor='rgba(0,0,0,.45)';ctx.shadowBlur=w*.08;ctx.shadowOffsetY=w*.02;ctx.fillStyle='#fff';rr(-w/2-b,-h/2-b,w+2*b,h+2*b,r?r+b:0);ctx.fill();
@@ -1300,7 +1305,7 @@ function renderInsp(){const it=cur();let h='';
     T.push(['tr','🔀','เปลี่ยนฉาก',chips('tin','ทรานซิชันตอนเข้า',TIN,c.tin)+rng('tdur','ความยาวทรานซิชัน (0 = อัตโนมัติ)',0,4,.05,c.tdur||0,'sec')+chk('fout','จางออกตอนจบคลิป',c.fout)+'<div class="btns"><button data-act="tinall">ใช้ทรานซิชันนี้กับทุกคลิป</button><button data-act="tinmix">⚡ สุ่มแบบมอนทาจ (เบลอ/แฟลช/สายฟ้า)</button></div>']);
     if(c.kind==='video'||c.kind==='image')T.push(['key','🪄','ลบพื้นหลัง',`<div class="lbl">✂️ ตัดคนออกจากฉาก แล้วฉากหลังเด้งกลับ</div><div class="btns"><button data-act="cutai" class="pri">✂️ ให้ AI ตัดคนในช็อตนี้</button>${c.cutMask?'<button data-act="cutclr">เอาออก</button>':''}</div>`+(c.cutMask?rng('cutDur','ช่วงที่เหลือแต่คน',.2,3,.05,c.cutDur||.7,'sec')+chips('cutBg','พื้นหลังตอนเหลือแต่คน',[['black','ดำ'],['white','ขาว'],['blur','เบลอมืด'],['prev','ช็อตก่อนหน้า']],c.cutBg||'black'):'')+`<p class="mu" style="font-size:12px;margin:4px 0 12px">AI ดูเฟรมแรกของช็อตแล้ววาดเส้นรอบตัวคน แอปเก็บขอบให้เนียน · ภาพตอนเหลือแต่คนเป็นภาพนิ่ง แล้วฉากหลังเด้งกลับพร้อมแฟลช · ขอบอาจไม่เป๊ะเท่าแอป AI ตัดพื้นหลังโดยเฉพาะ</p>`+keyPanel(c,true)]);
     if(c.kind==='video'||c.kind==='image')T.push(['beauty','💄','สวย/หุ่น',btPanel(c)]);
-    h+=itabs('clip',T)+acts()}
+    proTabs(c,T);h+=itabs('clip',T)+acts()}
   else if(sel.k==='text'){const x=it;
     h=`<h2>ข้อความ</h2><textarea data-f="text" rows="3" aria-label="ข้อความ">${esc(x.text)}</textarea>
     <label class="row"><span>ฟอนต์</span><select data-f="font">${FONTS.map(([f])=>`<option${f===x.font?' selected':''}>${f}</option>`).join('')}</select></label>
@@ -1348,7 +1353,7 @@ insp.addEventListener('click',e=>{const b=e.target.closest('button[data-set]');i
 
 /* ---------- actions ---------- */
 function splitItem(k,it){
-  if(k==='clip'){const i=S.clips.indexOf(it),l=t-starts()[i],d=cdur(it);if(l<.1||d-l<.1)return false;const n={...it,id:nid(),tin:'none'};if(it.kind==='video'){const cut=srcAt(it,l);it.out=cut;n.in=cut;n.curve=it.curve=it.curve&&CURVES[it.curve]?it.curve:'';if(it.curve){it.curve='';n.curve='';toast('ตัดคลิปที่มีความเร็วแบบโค้ง — แต่ละท่อนกลับเป็นความเร็วปกติ')}}else{it.out=l;n.in=0;n.out=d-l;n.kb=false}it.fout=false;S.clips.splice(i+1,0,n);return true}
+  if(k==='clip'){const i=S.clips.indexOf(it),l=t-starts()[i],d=cdur(it);if(l<.1||d-l<.1)return false;const n={...it,id:nid(),tin:'none'};if(it.kf&&it.kf.length){const K=it.kf;n.kf=K.filter(q=>q.t>=l).map(q=>({...q,t:+(q.t-l).toFixed(3)}));it.kf=K.filter(q=>q.t<=l)}if(it.kind==='video'){const cut=srcAt(it,l);if(it.rev){it.in=cut;n.out=cut}else{it.out=cut;n.in=cut}n.curve=it.curve=it.curve&&CURVES[it.curve]?it.curve:'';if(it.curve){it.curve='';n.curve='';toast('ตัดคลิปที่มีความเร็วแบบโค้ง — แต่ละท่อนกลับเป็นความเร็วปกติ')}}else{it.out=l;n.in=0;n.out=d-l;n.kb=false}it.fout=false;S.clips.splice(i+1,0,n);return true}
   if(k==='text'||k==='sticker'){const l=t-it.start;if(l<.1||it.dur-l<.1)return false;LIST(k).push({...it,id:nid(),start:t,dur:it.dur-l,anim:'none'});it.dur=l;return true}
   const l=t-it.start,d=it.out-it.in;if(l<.1||d-l<.1)return false;S.audios.push({...it,id:nid(),start:t,in:it.in+l,fin:0});it.out=it.in+l;it.fout=0;return true}
 function doAct(a,b){
@@ -2331,15 +2336,15 @@ async function fitMusic(a,mode){const m=M(a.mediaId);if(!m)return;const T=total(
    prepares the clip once: frames captured at 30 per second of output, and sound rebuilt with Web Audio. */
 const FAST=new Map(),FSRC=new Map(),AUDDEC=new Map();let fastBusy=false;const FFPS=30,FASR=24000;
 function rateRange(c){const P=curvePts(c);if(!P)return[c.speed,c.speed];return[c.speed*Math.min(...P),c.speed*Math.max(...P)]}
-const fastKey=c=>[c.mediaId,c.in.toFixed(3),c.out.toFixed(3),c.speed,c.curve||'',c.pitch!==false,c.vfx||'',c.atKey||0,c.atScale||''].join('|');
-function fastNeeds(c){if(c.kind!=='video')return null;const[lo,hi]=rateRange(c);const fr=hi>16,au=c.vol>0&&(lo<.5||hi>4||!!(c.vfx&&c.vfx!=='none'&&VFX[c.vfx]));return fr||au?{fr,au}:null}
+const fastKey=c=>[c.rev?'R':'',c.mediaId,c.in.toFixed(3),c.out.toFixed(3),c.speed,c.curve||'',c.pitch!==false,c.vfx||'',c.atKey||0,c.atScale||''].join('|');
+function fastNeeds(c){if(c.kind!=='video')return null;if(c.rev)return{fr:true,au:c.vol>0};const[lo,hi]=rateRange(c);const fr=hi>16,au=c.vol>0&&(lo<.5||hi>4||!!(c.vfx&&c.vfx!=='none'&&VFX[c.vfx]));return fr||au?{fr,au}:null}
 const AUP=x=>({id:x.id,mediaId:x.mediaId,kind:'video',in:x.in,out:x.out,speed:1,curve:'',pitch:true,vol:x.vol||1,vfx:x.vfx,atKey:x.atKey,atScale:x.atScale});
 function fastFor(c){const F=FAST.get(c.id);return F&&F.key===fastKey(c)?F:null}
 function fastFrame(F,l){const n=F.blobs.length;if(!n)return null;const i=clamp(Math.floor(l*FFPS),0,n-1);
   for(let k=i;k<Math.min(n,i+6);k++)if(!F.bm.has(k)&&!F.pend.has(k)){F.pend.add(k);createImageBitmap(F.blobs[k]).then(b=>{F.bm.set(k,b);F.pend.delete(k);if(F.bm.size>24){for(const[q,v]of F.bm)if(q<i-2||q>i+12){v.close&&v.close();F.bm.delete(q)}}poke()}).catch(()=>F.pend.delete(k))}
   for(let k=i;k>=Math.max(0,i-12);k--){const b=F.bm.get(k);if(b)return b}return F.last||null}
 function stopFast(id){const x=FSRC.get(id);if(x){try{x.src.stop()}catch(_){}FSRC.delete(id)}}
-function fastAudio(c,s0,F,gv){if(!F.audio||!actx||!playing){stopFast(c.id);return}const off=t-s0,G=gv==null?c.vol:gv;let x=FSRC.get(c.id);
+function fastAudio(c,s0,F,gv){if(!F.audio||!actx||!playing){stopFast(c.id);return}const off=t-s0,G=gv==null?c.vol*kfVol(c,off):gv;let x=FSRC.get(c.id);
   if(x&&x.buf===F.audio&&Math.abs(x.off0+(actx.currentTime-x.at)-off)<.15){x.g.gain.value=G;return}
   stopFast(c.id);if(off>=F.audio.duration-.02)return;const src=actx.createBufferSource(),g=actx.createGain();src.buffer=F.audio;g.gain.value=G;src.connect(g);g.connect(master);src.start(0,Math.max(0,off));
   FSRC.set(c.id,{src,g,at:actx.currentTime,off0:Math.max(0,off),buf:F.audio})}
@@ -2347,13 +2352,13 @@ async function srcAudio(m){let A=AUDDEC.get(m.id);if(A)return A;const ab=await (
   const b=await new AC(1,FASR,FASR).decodeAudioData(ab);const x=new Float32Array(b.length);for(let ch=0;ch<b.numberOfChannels;ch++){const d=b.getChannelData(ch);for(let i=0;i<x.length;i++)x[i]+=d[i]/b.numberOfChannels}
   A={x,sr:FASR};AUDDEC.set(m.id,A);if(AUDDEC.size>3)AUDDEC.delete(AUDDEC.keys().next().value);return A}
 function buildAudio(c,A){initAudio();if(!actx)return null;const D=cdur(c),N=Math.max(1,Math.ceil(D*A.sr)),out=new Float32Array(N),x=A.x,sr=A.sr;
-  if(c.pitch!==false){/* keep the pitch: overlap short grains read at the sped-up position (sounds like fast-forward, not chipmunks) */
+  if(c.pitch!==false&&!c.rev){/* keep the pitch: overlap short grains read at the sped-up position (sounds like fast-forward, not chipmunks) */
     const G=Math.round(.06*sr),H=G>>1,w=new Float32Array(G).map((_,i)=>.5-.5*Math.cos(2*Math.PI*i/G));
     for(let o=0;o<N;o+=H){const si=Math.round(srcAt(c,o/sr)*sr);for(let k=0;k<G&&o+k<N;k++){const v=x[si+k];if(v!==undefined)out[o+k]+=v*w[k]}}}
   else{for(let i=0;i<N;i++){const p=srcAt(c,i/sr)*sr,j=Math.floor(p),f=p-j,a=x[j]||0,b=x[j+1]||0;out[i]=a+(b-a)*f}}
   const fo=Math.min(N,Math.round(.01*sr));for(let i=0;i<fo;i++){out[i]*=i/fo;out[N-1-i]*=i/fo}
   const buf=actx.createBuffer(1,N,sr);buf.copyToChannel(out,0);return buf}
-async function captureFrames(c,m,F,key){/* play a hidden copy fast and grab a frame at each output moment */
+async function captureFrames(c,m,F,key){const RV=!!c.rev;if(RV)c=Object.assign({},c,{rev:false});/* play a hidden copy fast and grab a frame at each output moment */
   const D=cdur(c),N=Math.min(Math.ceil(D*FFPS),1800),tg=Array.from({length:N},(_,k)=>srcAt(c,(k+.5)/FFPS));
   const v=document.createElement('video');v.muted=true;v.playsInline=true;v.preload='auto';v.src=m.url;
   await new Promise((r,j)=>{v.onloadeddata=r;v.onerror=()=>j(new Error('video'));setTimeout(r,8000)});
@@ -2372,13 +2377,13 @@ async function captureFrames(c,m,F,key){/* play a hidden copy fast and grab a fr
   /* anything left (or no frame callback in this browser): seek frame by frame */
   while(k<N&&alive()){await new Promise(r=>{const f=()=>{v.removeEventListener('seeked',f);r()};v.addEventListener('seeked',f);v.currentTime=tg[k];setTimeout(f,3000)});
     const b=await grab();while(k<N&&(k===F.blobs.length)&&(F.blobs.push(b),k++,k<N&&tg[k]-tg[k-1]<.5/30));F.pct=k/N}
-  while(F.blobs.length&&F.blobs.length<N)F.blobs.push(F.blobs[F.blobs.length-1]);
+  while(F.blobs.length&&F.blobs.length<N)F.blobs.push(F.blobs[F.blobs.length-1]);if(RV)F.blobs.reverse();
   v.removeAttribute('src');v.load()}
 async function ensureFast(){if(fastBusy)return;const ALL=S.clips.concat(S.audios.filter(x=>x.mediaId&&x.vfx&&x.vfx!=='none').map(AUP));for(const[id,F]of FAST){const c=ALL.find(x=>x.id===id);if(!c||F.key!==fastKey(c)){if(F.bm)for(const b of F.bm.values())b.close&&b.close();FAST.delete(id);stopFast(id)}}
   const c=ALL.find(x=>fastNeeds(x)&&!fastFor(x));if(!c)return;const m=M(c.mediaId);if(!m)return;const need=fastNeeds(c),key=fastKey(c);
   const F={key,blobs:[],bm:new Map(),pend:new Set(),pct:0,frames:false,audio:null,state:'busy'};FAST.set(c.id,F);fastBusy=true;
-  const show=()=>{const el=$('#fastSt'),cu=cur();if(el&&cu&&cu.id===c.id)el.textContent=F.state==='busy'?`⚡ กำลังเตรียมคลิปความเร็ว ${c.speed}x… ${Math.round(F.pct*100)}%`:F.state==='ready'?(need.fr?`⚡ เตรียมแล้ว: ภาพลื่น${need.au?' และมีเสียง':''}`:vf?'🎙 ใส่เอฟเฟกต์เสียงแล้ว':'⚡ เตรียมเสียงแล้ว'):'เตรียมไม่สำเร็จ — เล่นแบบข้ามเฟรมแทน'};
-  const vf=!!(c.vfx&&VFX[c.vfx]&&c.vfx!=='none');const tk=setInterval(show,300);toast(need.fr||c.speed!==1?`กำลังเตรียมคลิปความเร็ว ${c.speed}x ให้ภาพลื่นและมีเสียง…`:`กำลังใส่เอฟเฟกต์เสียง “${VFX[c.vfx][0]}”…`);
+  const show=()=>{const el=$('#fastSt'),cu=cur();if(el&&cu&&cu.id===c.id)el.textContent=F.state==='busy'?(c.rev?`⏪ กำลังเตรียมคลิปถอยหลัง… ${Math.round(F.pct*100)}%`:`⚡ กำลังเตรียมคลิปความเร็ว ${c.speed}x… ${Math.round(F.pct*100)}%`):F.state==='ready'?(need.fr?`⚡ เตรียมแล้ว: ภาพลื่น${need.au?' และมีเสียง':''}`:vf?'🎙 ใส่เอฟเฟกต์เสียงแล้ว':'⚡ เตรียมเสียงแล้ว'):'เตรียมไม่สำเร็จ — เล่นแบบข้ามเฟรมแทน'};
+  const vf=!!(c.vfx&&VFX[c.vfx]&&c.vfx!=='none');const tk=setInterval(show,300);toast(c.rev?'⏪ กำลังเตรียมคลิปถอยหลัง (ภาพและเสียง)…':need.fr||c.speed!==1?`กำลังเตรียมคลิปความเร็ว ${c.speed}x ให้ภาพลื่นและมีเสียง…`:`กำลังใส่เอฟเฟกต์เสียง “${VFX[c.vfx][0]}”…`);
   try{if(need.au){try{const A=await srcAudio(m);if(FAST.get(c.id)===F){let b=buildAudio(c,A);if(b&&vf)b=await voiceFx(b,c.vfx,c);F.audio=b}}catch(_){}}
     if(need.fr){await captureFrames(c,m,F,key);if(F.blobs.length)F.frames=true}
     F.state='ready';F.pct=1;if(FAST.get(c.id)===F)toast(need.fr?'⚡ คลิปเร็วพร้อมแล้ว ภาพลื่นขึ้น'+(F.audio?' และมีเสียง':''):vf?`🎙 ใส่เสียง “${VFX[c.vfx][0]}” แล้ว — กดเล่นเพื่อฟัง`:'⚡ เสียงของคลิปพร้อมแล้ว')}
@@ -2392,7 +2397,7 @@ function pitchShift(x,sr,semi,vib,arr){/* two-tap delay-line pitch shifter with 
     y[i]=rd(ph)*Math.sin(Math.PI*ph)+rd(p2)*Math.sin(Math.PI*p2)}
   return y}
 function impulse(ac,sec,dec){const n=Math.round(ac.sampleRate*sec),b=ac.createBuffer(2,n,ac.sampleRate);for(let ch=0;ch<2;ch++){const d=b.getChannelData(ch);for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/n,dec)}return b}
-async function voiceFx(buf,id,it){const P=(VFX[id]||[])[2];if(!P)return buf;const sr=buf.sampleRate;let x=buf.getChannelData(0).slice();const pk0=x.reduce((m,v)=>Math.max(m,Math.abs(v)),0)||1;
+async function voiceFx(buf,id,it){const P=(VFX[id]||[])[2];if(!P)return buf;if(P.pro)return proVoice(buf,P.pro);const sr=buf.sampleRate;let x=buf.getChannelData(0).slice();const pk0=x.reduce((m,v)=>Math.max(m,Math.abs(v)),0)||1;
   if(P.tune){const arr=tuneCurve(x,sr,P.tune,it&&it.atKey!=null?+it.atKey:0,(it&&it.atScale)||'chrom');x=pitchShift(x,sr,0,null,arr)}
   if(P.p||P.vib)x=pitchShift(x,sr,P.p||0,P.vib);
   const tail=(P.rev?P.rev[0]:0)+(P.echo?P.echo[0]*4:0),N=x.length+Math.round(tail*sr*.6);const AC=window.OfflineAudioContext||window.webkitOfflineAudioContext;const ac=new AC(1,N,sr);
@@ -3677,6 +3682,335 @@ async function acAfterLogin(){await acProfile();acHeader();await acSyncTemplates
     setInterval(()=>{if(acIn()&&!playing&&!exporting)acPushProject(false)},30000);
     addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&acIn())acPushProject(false)})})();
 })();
+/* ================= PRO pack: keyframes, reverse, freeze, audio (duck / denoise / clear voice), Thai AI voice,
+   person cut-out, auto-reframe, markers, curved text, hook score, A/B versions, live -> short clips, promo badges, brand kit ================= */
+function KF0(){return KF0.o||(KF0.o={x:0,y:0,s:1,r:0,o:1,v:1})}
+const KFP=[['x','ซ้าย-ขวา',-1,1,.005],['y','บน-ล่าง',-1,1,.005],['s','ขนาด',.1,4,.01],['r','หมุน (องศา)',-180,180,1],['o','ความทึบ',0,1,.01],['v','ความดัง',0,2,.01]];
+function kfEase(e,p){return e==='linear'?p:e==='hold'?0:p<.5?2*p*p:1-Math.pow(-2*p+2,2)/2}
+function kfAt(x,l){const K=x&&x.kf;if(!K||!K.length)return KF0();if(K.length===1||l<=K[0].t)return Object.assign({},KF0(),K[0]);const L=K[K.length-1];if(l>=L.t)return Object.assign({},KF0(),L);
+  let i=0;while(i<K.length-2&&K[i+1].t<=l)i++;const a=K[i],b=K[i+1],p=kfEase(a.e||'ease',clamp((l-a.t)/Math.max(1e-6,b.t-a.t),0,1)),o={};
+  for(const k in KF0()){const va=a[k]==null?KF0()[k]:a[k],vb=b[k]==null?KF0()[k]:b[k];o[k]=va+(vb-va)*p}return o}
+function kfVol(x,l){return x&&x.kf&&x.kf.length?kfAt(x,l).v:1}
+function kfLocal(k,it){if(k==='clip'){const i=S.clips.indexOf(it);return clamp(t-(starts()[i]||0),0,cdur(it))}const d=k==='audio'?(it.out-it.in):it.dur;return clamp(t-it.start,0,d)}
+function kfStart(k,it){return k==='clip'?starts()[S.clips.indexOf(it)]||0:it.start}
+
+/* ---------- auto ducking: music dips while someone speaks ---------- */
+var DUCK={key:'',env:null,busy:false},DHZ=20;
+function duckAt(x,tt){if(!S.duck||!S.duck.on||!x||!x.mediaId||x.sfx||x.voice||!DUCK||!DUCK.env)return 1;const i=Math.floor(tt*DHZ);return DUCK.env[Math.min(DUCK.env.length-1,Math.max(0,i))]}
+function duckKey(){if(!S.duck||!S.duck.on)return '';return JSON.stringify([S.duck.amt,S.clips.map(c=>[c.mediaId,c.in,c.out,c.speed,c.curve,c.rev,c.vol>0,c.kind]),S.audios.filter(x=>x.voice).map(x=>[x.mediaId,x.start,x.in,x.out])])}
+async function duckBuild(){const key=duckKey();if(!key){DUCK.env=null;DUCK.key='';return}if(key===DUCK.key||DUCK.busy)return;DUCK.busy=true;
+  try{const T=total(),N=Math.ceil(T*DHZ)+1,act=new Uint8Array(N),st=starts();
+    const mark=async(m,mapper,len,t0)=>{const A0=await srcAudio(m),A=A0.x,sr=A0.sr,win=Math.round(sr/DHZ),vals=[];
+      for(let l=0;l<len;l+=1/DHZ){const s=Math.round(mapper(l)*sr);let e=0;for(let k=0;k<win;k++){const v=A[s+k]||0;e+=v*v}vals.push(Math.sqrt(e/win))}
+      const srt=vals.slice().sort((a,b)=>a-b),p95=srt[Math.floor(srt.length*.95)]||0,thr=Math.max(.012,p95*.22);
+      vals.forEach((v,j)=>{if(v>thr){const i=Math.round(t0*DHZ)+j;if(i>=0&&i<N)act[i]=1}})};
+    for(let i=0;i<S.clips.length;i++){const c=S.clips[i],m=M(c.mediaId);if(!m||c.kind!=='video'||!(c.vol>0)||!m.url)continue;try{await mark(m,l=>srcAt(c,l),cdur(c),st[i])}catch(_){}}
+    for(const x of S.audios){if(!x.voice||!x.mediaId)continue;const m=M(x.mediaId);if(!m||!m.url)continue;try{await mark(m,l=>x.in+l,x.out-x.in,x.start)}catch(_){}}
+    /* fill short gaps between words, look ahead a little, smooth the gain */
+    const gap=Math.round(.35*DHZ);let last=-1e9;for(let i=0;i<N;i++){if(act[i]){if(i-last<=gap)for(let k=last+1;k<i;k++)act[k]=1;last=i}}
+    const env=new Float32Array(N),lo=clamp(S.duck.amt==null?.25:S.duck.amt,0,1),ahead=Math.round(.15*DHZ);let g=1;
+    for(let i=0;i<N;i++){let on=0;for(let k=0;k<=ahead&&i+k<N;k++)if(act[i+k]){on=1;break}const tg=on?lo:1;g+=(tg-g)*(tg<g?.35:.08);env[i]=g}
+    if(duckKey()===key){DUCK.env=env;DUCK.key=key}}
+  finally{DUCK.busy=false}if(duckKey()!==DUCK.key)setTimeout(duckBuild,200)}
+
+/* ---------- denoise + clear voice (used through the voice-effect pipeline) ---------- */
+function fft(re,im,inv){const n=re.length;for(let i=1,j=0;i<n;i++){let b=n>>1;for(;j&b;b>>=1)j^=b;j^=b;if(i<j){[re[i],re[j]]=[re[j],re[i]];[im[i],im[j]]=[im[j],im[i]]}}
+  for(let len=2;len<=n;len<<=1){const a=(inv?2:-2)*Math.PI/len,wr=Math.cos(a),wi=Math.sin(a);for(let i=0;i<n;i+=len){let cr=1,ci=0;for(let j=0;j<len/2;j++){const ur=re[i+j],ui=im[i+j],k=i+j+len/2,vr=re[k]*cr-im[k]*ci,vi=re[k]*ci+im[k]*cr;re[i+j]=ur+vr;im[i+j]=ui+vi;re[k]=ur-vr;im[k]=ui-vi;const nr=cr*wr-ci*wi;ci=cr*wi+ci*wr;cr=nr}}}
+  if(inv)for(let i=0;i<n;i++){re[i]/=n;im[i]/=n}}
+function denoise(x,strength){const N=1024,HOP=256,F=Math.floor((x.length-N)/HOP)+1;if(F<4)return x;const win=new Float32Array(N).map((_,i)=>.5-.5*Math.cos(2*Math.PI*i/N)),B=N/2+1;
+  const mags=new Float32Array(F*B);const re=new Float64Array(N),im=new Float64Array(N);
+  for(let f=0;f<F;f++){for(let i=0;i<N;i++){re[i]=(x[f*HOP+i]||0)*win[i];im[i]=0}fft(re,im,false);for(let b=0;b<B;b++)mags[f*B+b]=Math.hypot(re[b],im[b])}
+  /* noise profile: the quiet 15% of frames, per frequency bin */
+  const en=new Float32Array(F);for(let f=0;f<F;f++){let s=0;for(let b=0;b<B;b++)s+=mags[f*B+b];en[f]=s}const ord=[...en.keys()].sort((a,b)=>en[a]-en[b]).slice(0,Math.max(3,Math.floor(F*.15)));
+  const nz=new Float32Array(B);for(const f of ord)for(let b=0;b<B;b++)nz[b]+=mags[f*B+b]/ord.length;
+  const y=new Float32Array(x.length),norm=new Float32Array(x.length),k=1.5+2*strength,floor=.08,prev=new Float32Array(B).fill(1);
+  for(let f=0;f<F;f++){for(let i=0;i<N;i++){re[i]=(x[f*HOP+i]||0)*win[i];im[i]=0}fft(re,im,false);
+    for(let b=0;b<B;b++){const m=mags[f*B+b]||1e-9;let g=Math.max(floor,1-Math.pow(k*nz[b]/m,2));g=prev[b]*.5+g*.5;prev[b]=g;re[b]*=g;im[b]*=g;if(b>0&&b<N/2){re[N-b]=re[b];im[N-b]=-im[b]}}
+    fft(re,im,true);for(let i=0;i<N;i++){const j=f*HOP+i;if(j<y.length){y[j]+=re[i]*win[i];norm[j]+=win[i]*win[i]}}}
+  for(let i=0;i<y.length;i++)y[i]=norm[i]>1e-3?y[i]/norm[i]:x[i]*.1;return y}
+async function clearVoice(x,sr){const AC=window.OfflineAudioContext||window.webkitOfflineAudioContext,ac=new AC(1,x.length,sr),b=ac.createBuffer(1,x.length,sr);b.copyToChannel(x,0);
+  const s=ac.createBufferSource();s.buffer=b;const hp=ac.createBiquadFilter();hp.type='highpass';hp.frequency.value=85;const mud=ac.createBiquadFilter();mud.type='peaking';mud.frequency.value=300;mud.Q.value=1;mud.gain.value=-3;
+  const pres=ac.createBiquadFilter();pres.type='peaking';pres.frequency.value=3200;pres.Q.value=.9;pres.gain.value=4;const air=ac.createBiquadFilter();air.type='highshelf';air.frequency.value=9000;air.gain.value=2;
+  const cp=ac.createDynamicsCompressor();cp.threshold.value=-24;cp.ratio.value=3.5;cp.attack.value=.004;cp.release.value=.18;cp.knee.value=8;
+  s.connect(hp);hp.connect(mud);mud.connect(pres);pres.connect(air);air.connect(cp);cp.connect(ac.destination);s.start();const r=await ac.startRendering();const y=r.getChannelData(0).slice();
+  let pk=0;for(const v of y)pk=Math.max(pk,Math.abs(v));if(pk>0){const g=Math.min(4,.89/pk);for(let i=0;i<y.length;i++)y[i]*=g}return y}
+async function proVoice(buf,mode){const sr=buf.sampleRate;let x=buf.getChannelData(0).slice();if(mode==='dn'||mode==='dncl')x=denoise(x,mode==='dn'?.6:.5);if(mode==='cl'||mode==='dncl')x=await clearVoice(x,sr);
+  const out=actx.createBuffer(1,x.length,sr);out.copyToChannel(x,0);return out}
+Object.assign(VFX,{denoise:['ลดเสียงรบกวน','🔇',{pro:'dn'}],clearv:['เสียงพูดชัด','🎙️',{pro:'cl'}],cleanall:['ลดนอยส์ + พูดชัด','✨',{pro:'dncl'}]});
+
+/* ---------- Thai AI voice (MMS-TTS, runs in the browser) ---------- */
+const TTSV='1.20.1',TTSM='https://huggingface.co/siridech/mms-tts-tha-onnx/resolve/main/model.onnx';
+const TTSVOC={" ":70,"'":59,"-":66,"0":60,"1":63,"2":65,"4":64,"ก":8,"ข":23,"ค":19,"ฆ":56,"ง":7,"จ":17,"ฉ":50,"ช":35,"ซ":43,"ฌ":69,"ญ":42,"ฎ":58,"ฏ":54,"ฐ":52,"ฑ":62,"ฒ":68,"ณ":46,"ด":21,"ต":20,"ถ":41,"ท":13,"ธ":44,"น":1,"บ":27,"ป":28,"ผ":40,"ฝ":51,"พ":14,"ฟ":48,"ภ":49,"ม":12,"ย":15,"ร":3,"ฤ":53,"ล":16,"ว":9,"ศ":45,"ษ":47,"ส":26,"ห":22,"ฬ":67,"อ":6,"ฮ":55,"ะ":10,"ั":11,"า":0,"ิ":24,"ี":18,"ึ":37,"ื":33,"ุ":36,"ู":30,"เ":4,"แ":25,"โ":39,"ใ":31,"ไ":29,"็":32,"่":2,"้":5,"๊":61,"๋":57,"์":34,"ํ":38};
+const TDIG=['ศูนย์','หนึ่ง','สอง','สาม','สี่','ห้า','หก','เจ็ด','แปด','เก้า'],TPOS=['','สิบ','ร้อย','พัน','หมื่น','แสน'];
+function thNum(s){s=String(s).replace(/,/g,'');if(!/^\d+$/.test(s))return s;if(/^0+$/.test(s))return 'ศูนย์';const rd=g=>{let o='';const L=g.length;for(let i=0;i<L;i++){const d=+g[i],p=L-1-i;if(!d)continue;
+  if(p===1&&d===1)o+='สิบ';else if(p===1&&d===2)o+='ยี่สิบ';else if(p===0&&d===1&&L>1)o+='เอ็ด';else o+=TDIG[d]+TPOS[p]}return o};let o='',r=s.replace(/^0+/,'');const parts=[];while(r.length>6){parts.unshift(r.slice(-6));r=r.slice(0,-6)}parts.unshift(r);
+  parts.forEach((g,i)=>{o+=rd(g)+(i<parts.length-1?'ล้าน':'')});return o}
+function ttsText(s){return s.replace(/๐|๑|๒|๓|๔|๕|๖|๗|๘|๙/g,c=>String('๐๑๒๓๔๕๖๗๘๙'.indexOf(c))).replace(/(\d[\d,]*)\.(\d+)/g,(_,a,b)=>thNum(a)+'จุด'+[...b].map(d=>TDIG[+d]).join('')).replace(/\d[\d,]*/g,m=>thNum(m))
+  .replace(/%/g,'เปอร์เซ็นต์').replace(/฿/g,'บาท').replace(/\+/g,'บวก').replace(/ๆ/g,' ').toLowerCase()}
+function ttsChunks(s){const out=[];for(const para of ttsText(s).split(/[\n.!?।…]+/)){let cur='';for(const w of para.split(/\s+/).filter(Boolean)){if((cur+' '+w).length>140&&cur){out.push(cur);cur=w}else cur=cur?cur+' '+w:w}if(cur)out.push(cur)}return out}
+let TTS=null;
+function loadScript(u){return new Promise((r,j)=>{const s=document.createElement('script');s.src=u;s.onload=r;s.onerror=()=>j(new Error('load '+u));document.head.appendChild(s)})}
+async function ttsInit(prog){if(TTS)return TTS;if(!window.ort)await loadScript(`https://cdn.jsdelivr.net/npm/onnxruntime-web@${TTSV}/dist/ort.min.js`);ort.env.wasm.wasmPaths=`https://cdn.jsdelivr.net/npm/onnxruntime-web@${TTSV}/dist/`;
+  let buf=null,cache=null;try{cache=await caches.open('kw-tts');const hit=await cache.match(TTSM);if(hit)buf=await hit.arrayBuffer()}catch(_){}
+  if(!buf){const r=await fetch(TTSM);if(!r.ok)throw new Error('model '+r.status);const tot=+r.headers.get('content-length')||114e6,rd=r.body.getReader(),parts=[];let got=0;
+    for(;;){const{done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;prog&&prog(got/tot)}const u=new Uint8Array(got);let o=0;for(const p of parts){u.set(p,o);o+=p.length}buf=u.buffer;
+    try{cache&&await cache.put(TTSM,new Response(u.slice(0)))}catch(_){}}
+  const ses=await ort.InferenceSession.create(buf,{executionProviders:['wasm']});TTS=ses;return ses}
+async function ttsSynth(text,rate,prog){const ses=await ttsInit(p=>prog&&prog(p*.8));const parts=ttsChunks(text);if(!parts.length)throw new Error('empty');const SR=16000,pcs=[];
+  for(let i=0;i<parts.length;i++){const ids=[];for(const ch of parts[i]){const v=TTSVOC[ch];if(v!=null)ids.push(v)}if(!ids.length)continue;const inter=[0];for(const v of ids)inter.push(v,0);
+    const feeds={};for(const nm of ses.inputNames){if(/mask/i.test(nm))feeds[nm]=new ort.Tensor('int64',BigInt64Array.from(inter,()=>1n),[1,inter.length]);else if(/input|ids|text/i.test(nm))feeds[nm]=new ort.Tensor('int64',BigInt64Array.from(inter,v=>BigInt(v)),[1,inter.length])}
+    const r=await ses.run(feeds);const w=r[ses.outputNames[0]].data;pcs.push(Float32Array.from(w));prog&&prog(.8+.2*(i+1)/parts.length)}
+  const gap=Math.round(SR*.22);let n=0;for(const p of pcs)n+=p.length+gap;let y=new Float32Array(n),o=0;for(const p of pcs){y.set(p,o);o+=p.length+gap}
+  if(rate&&Math.abs(rate-1)>.02){const N2=Math.floor(y.length/rate),z=new Float32Array(N2),G=Math.round(.05*SR),Hh=G>>1,wn=new Float32Array(G).map((_,i)=>.5-.5*Math.cos(2*Math.PI*i/G));for(let q=0;q<N2;q+=Hh){const si=Math.round(q*rate);for(let k=0;k<G&&q+k<N2;k++){const v=y[si+k];if(v!==undefined)z[q+k]+=v*wn[k]}}y=z}
+  let pk=0;for(const v of y)pk=Math.max(pk,Math.abs(v));if(pk>0)for(let i=0;i<y.length;i++)y[i]*=.9/pk;return wavOf(y,SR)}
+function wavOf(x,sr){const b=new ArrayBuffer(44+x.length*2),d=new DataView(b);const w=(o,s)=>{for(let i=0;i<s.length;i++)d.setUint8(o+i,s.charCodeAt(i))};w(0,'RIFF');d.setUint32(4,36+x.length*2,true);w(8,'WAVE');w(12,'fmt ');d.setUint32(16,16,true);d.setUint16(20,1,true);d.setUint16(22,1,true);d.setUint32(24,sr,true);d.setUint32(28,sr*2,true);d.setUint16(32,2,true);d.setUint16(34,16,true);w(36,'data');d.setUint32(40,x.length*2,true);
+  for(let i=0;i<x.length;i++)d.setInt16(44+i*2,Math.max(-1,Math.min(1,x[i]))*32767,true);return new Blob([b],{type:'audio/wav'})}
+
+async function proAddMedia(blob,name){const kind=blob.type.split('/')[0];const m={id:nid(),name,size:blob.size,kind,url:URL.createObjectURL(blob)};
+  if(kind==='image'){m.img=await loadImg(m.url);m.thumb=thumbFrom(m.img,m.img.naturalWidth,m.img.naturalHeight)}else await probe(m);MEDIA.push(m);renderMedia();return m}
+
+/* ---------- person cut-out (MediaPipe selfie segmenter) + face finder ---------- */
+var MPV='0.10.14',MPB='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';var MP=null,MPP=null,SEG=null,SEGP=null,FDET=null;
+async function mpLib(){if(MP)return MP;if(!MPP)MPP=(async()=>{const lib=await import(MPB+'/vision_bundle.mjs');const fs=await lib.FilesetResolver.forVisionTasks(MPB+'/wasm');MP={lib,fs};return MP})();return MPP}
+function segLoad(){if(SEG||SEGP)return SEGP;SEGP=(async()=>{const{lib,fs}=await mpLib();const mk=d=>lib.ImageSegmenter.createFromOptions(fs,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite',delegate:d},runningMode:'IMAGE',outputConfidenceMasks:true,outputCategoryMask:false});
+  try{SEG=await mk('GPU')}catch(_){SEG=await mk('CPU')}poke();toast('✂️ ตัวลบพื้นหลังคนพร้อมแล้ว')})().catch(e=>{SEGP=null;toast('โหลดตัวลบพื้นหลังไม่สำเร็จ — ต้องต่ออินเทอร์เน็ต และใช้ Chrome/Edge');throw e});return SEGP}
+var SEGC;
+function segFrame(c,src,sw,sh,key){if(!SEGC)SEGC=new Map();if(!SEG){segLoad().catch(()=>{});return null}let C=SEGC.get(c.id);const k2=key+'|'+(c.segBg||'blur')+(c.segC||'')+(c.segE||0);if(C&&C.k===k2)return C.cv;
+  const sc=Math.min(1,720/Math.max(sw,sh)),w=Math.max(2,Math.round(sw*sc)),h=Math.max(2,Math.round(sh*sc));if(!C){C={cv:document.createElement('canvas'),fr:document.createElement('canvas'),mk:document.createElement('canvas')};SEGC.set(c.id,C)}
+  const{cv,fr,mk}=C;if(cv.width!==w||cv.height!==h){cv.width=fr.width=w;cv.height=fr.height=h}const g=fr.getContext('2d');g.drawImage(src,0,0,w,h);
+  let r;try{r=SEG.segment(fr)}catch(_){return null}const m=r&&r.confidenceMasks&&r.confidenceMasks[0];if(!m){r&&r.close&&r.close();return null}
+  const mw=m.width,mh=m.height,a=m.getAsFloat32Array();mk.width=mw;mk.height=mh;const mg=mk.getContext('2d'),id=mg.createImageData(mw,mh),e=c.segE||0;
+  for(let i=0;i<a.length;i++){let v=(a[i]-.35+e*.2)/.3;v=v<0?0:v>1?1:v;id.data[i*4+3]=v*255}mg.putImageData(id,0,0);r.close&&r.close();
+  const o=cv.getContext('2d');o.save();o.clearRect(0,0,w,h);o.globalCompositeOperation='source-over';o.drawImage(fr,0,0);o.globalCompositeOperation='destination-in';o.imageSmoothingEnabled=true;o.filter='blur(1px)';o.drawImage(mk,0,0,w,h);o.filter='none';
+  o.globalCompositeOperation='destination-over';const bg=c.segBg||'blur';if(bg==='blur'){o.filter=`blur(${Math.round(w/45)}px)`;o.drawImage(fr,0,0);o.filter='none'}else if(bg==='color'){o.fillStyle=c.segC||'#00b140';o.fillRect(0,0,w,h)}else if(bg==='gray'){o.filter='grayscale(1) brightness(.75)';o.drawImage(fr,0,0);o.filter='none'}o.restore();
+  C.k=k2;return cv}
+async function faceLoad(){if(FDET)return FDET;const{lib,fs}=await mpLib();const mk=d=>lib.FaceDetector.createFromOptions(fs,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite',delegate:d},runningMode:'IMAGE'});
+  try{FDET=await mk('GPU')}catch(_){FDET=await mk('CPU')}return FDET}
+async function autoReframe(c){const m=M(c.mediaId);if(!m||!m.url||c.kind!=='video')return toast('ใช้ได้กับคลิปวิดีโอ');openPro('🎯 กล้องตามหน้าอัตโนมัติ','<p class="mu" id="pfSt">กำลังโหลดตัวหาใบหน้า…</p><div class="pbar"><i id="pfBar"></i></div>');
+  try{const det=await faceLoad();const v=document.createElement('video');v.muted=true;v.playsInline=true;v.src=m.url;await new Promise((r,j)=>{v.onloadeddata=r;v.onerror=j;setTimeout(r,8000)});
+    const D=cdur(c),step=Math.max(.25,D/240),pts=[];const cv2=document.createElement('canvas'),k0=Math.min(1,640/Math.max(v.videoWidth,v.videoHeight));cv2.width=Math.round(v.videoWidth*k0);cv2.height=Math.round(v.videoHeight*k0);const g=cv2.getContext('2d');
+    for(let l=0;l<=D+1e-6;l+=step){if($('#proM').hidden)return;await new Promise(r=>{const f=()=>{v.removeEventListener('seeked',f);r()};v.addEventListener('seeked',f);v.currentTime=srcAt(c,Math.min(l,D-.01));setTimeout(f,2500)});g.drawImage(v,0,0,cv2.width,cv2.height);
+      let fx=null,fy=null;try{const r=det.detect(cv2);let best=null;for(const d of r.detections||[]){const b=d.boundingBox;if(!best||b.width*b.height>best.width*best.height)best=b}if(best){fx=(best.originX+best.width/2)/cv2.width;fy=(best.originY+best.height/2)/cv2.height}}catch(_){}
+      pts.push([l,fx,fy]);const pb=$('#pfBar');if(pb)pb.style.width=Math.round(l/D*100)+'%';const ps=$('#pfSt');if(ps)ps.textContent=`กำลังหาใบหน้า… ${Math.round(l/D*100)}%`}
+    v.removeAttribute('src');v.load();const found=pts.filter(p=>p[1]!=null).length;if(!found){$('#pfSt').textContent='ไม่เจอใบหน้าในคลิปนี้ — ลองคลิปที่เห็นหน้าคนชัดๆ';return}
+    let lx=null;for(const p of pts){if(p[1]==null)p[1]=lx;else lx=p[1]}lx=null;for(let i=pts.length-1;i>=0;i--){if(pts[i][1]==null)pts[i][1]=lx;else lx=pts[i][1]}
+    const sm=pts.map((p,i)=>{let s=0,n=0;for(let k=-3;k<=3;k++){const q=pts[i+k];if(q){s+=q[1];n++}}return[p[0],s/n]});
+    const sw=v.videoWidth||1920,sh=v.videoHeight||1080,s0=Math.max(W/sw,H/sh)*(c.zoom||1),iw=sw*s0,lim=Math.max(0,(iw-W)/2)/W;
+    const keys=[];for(const[l,fx]of sm){const x=clamp(-(fx-.5)*iw/W,-lim,lim);if(!keys.length||Math.abs(keys[keys.length-1].x-x)>.02||l>=D-step)keys.push({t:+l.toFixed(3),x:+x.toFixed(4),y:0,s:1,r:0,o:1,v:1,e:'ease'})}
+    const p=snap();c.fit='cover';c.fxp=null;c.fcy=null;c.kf=keys;commit(p);after();closePro();toast(`🎯 กล้องตามหน้าแล้ว (${keys.length} คีย์เฟรม) — แก้ต่อได้ในแท็บคีย์เฟรม`)}
+  catch(e){const ps=$('#pfSt');if(ps)ps.textContent='ทำไม่สำเร็จ: ต้องต่ออินเทอร์เน็ตครั้งแรก และใช้ Chrome/Edge'}}
+
+/* ---------- freeze frame ---------- */
+async function freezeFrame(c,sec){if(!c||c.kind!=='video')return toast('เลือกคลิปวิดีโอก่อน');const m=M(c.mediaId);if(!m||!m.url)return;const i=S.clips.indexOf(c),l=clamp(t-starts()[i],0,cdur(c)),src=srcAt(c,l);
+  const v=document.createElement('video');v.muted=true;v.playsInline=true;v.src=m.url;await new Promise((r,j)=>{v.onloadeddata=r;v.onerror=j;setTimeout(r,8000)});
+  await new Promise(r=>{const f=()=>{v.removeEventListener('seeked',f);r()};v.addEventListener('seeked',f);v.currentTime=src;setTimeout(f,3000)});
+  const cv2=document.createElement('canvas');cv2.width=v.videoWidth;cv2.height=v.videoHeight;cv2.getContext('2d').drawImage(v,0,0);v.removeAttribute('src');v.load();
+  const blob=await new Promise(r=>cv2.toBlob(r,'image/jpeg',.93));const p=snap();const im=await proAddMedia(blob,'หยุดภาพ '+fmt(src)+'.jpg');
+  const fr=Object.assign({},c,{id:nid(),mediaId:im.id,kind:'image',in:0,out:sec,speed:1,curve:'',rev:false,tin:'none',ain:'none',aout:'none',kf:null,vol:0,vfx:'none'});
+  if(l>.1&&cdur(c)-l>.1){const n=Object.assign({},c,{id:nid(),tin:'none',ain:'none',kf:null});if(c.rev){n.out=src;c.in=src}else{c.out=src;n.in=src}S.clips.splice(i+1,0,fr,n)}
+  else S.clips.splice(l<=.1?i:i+1,0,fr);sel={k:'clip',id:fr.id};commit(p);after();toast(`🧊 หยุดภาพ ${sec} วิ ที่หัวเล่นแล้ว`)}
+
+/* ---------- markers ---------- */
+function addMarker(){const p=snap();S.markers=S.markers||[];const ex=S.markers.findIndex(m=>Math.abs(m-t)<.05);if(ex>=0){S.markers.splice(ex,1);toast('เอามาร์กเกอร์ออกแล้ว')}else{S.markers.push(+t.toFixed(3));S.markers.sort((a,b)=>a-b);toast('📍 ใส่มาร์กเกอร์แล้ว (กด M อีกครั้งที่จุดเดิมเพื่อลบ · Alt+← → กระโดดระหว่างมาร์กเกอร์/ช็อต)')}commit(p);renderTL()}
+function jumpMarker(dir){const L=(S.markers||[]).concat(starts()).sort((a,b)=>a-b);const n=dir>0?L.find(m=>m>t+.02):L.slice().reverse().find(m=>m<t-.02);if(n!=null){t=n;sync();draw();updPH()}}
+
+/* ---------- inspector: keyframes, reverse, cut-out, reframe ---------- */
+function kfPanel(k,it){const l=kfLocal(k,it),v=kfAt(it,l),K=it.kf||[],on=K.findIndex(q=>Math.abs(q.t-l)<.04),props=k==='audio'?KFP.filter(p=>p[0]==='v'):KFP.filter(p=>p[0]!=='v'||k==='clip');
+  return `<div class="kfp" data-kfk="${k}"><div class="lbl">🔑 คีย์เฟรม · หัวเล่นที่ ${l.toFixed(2)} วิ ของชิ้นนี้ ${on>=0?'<b class="kfon">◆ อยู่บนคีย์</b>':''}</div>
+  <p class="mu" style="font-size:12px;margin:0 0 6px">เลื่อนหัวเล่นไปจุดที่ต้องการ แล้วปรับค่า ระบบจะใส่คีย์ให้เอง ใส่ 2 คีย์ขึ้นไปภาพจะเคลื่อนจากคีย์หนึ่งไปอีกคีย์</p>
+  ${props.map(([p,lab,mn,mx,st])=>`<label class="row"><span>${lab}</span><input type="range" data-kf="${p}" min="${mn}" max="${mx}" step="${st}" value="${(+v[p]).toFixed(3)}"><output>${p==='r'?Math.round(v[p])+'°':p==='x'||p==='y'?Math.round(v[p]*100):Math.round(v[p]*100)+'%'}</output></label>`).join('')}
+  <div class="btns" style="margin:6px 0"><button data-kfa="add" class="pri">◆ ${on>=0?'อัปเดตคีย์':'ใส่คีย์ที่นี่'}</button><button data-kfa="prev" title="คีย์ก่อนหน้า">◀</button><button data-kfa="next" title="คีย์ถัดไป">▶</button>${on>=0?'<button data-kfa="del">ลบคีย์นี้</button>':''}${K.length?'<button data-kfa="clr">ล้างทั้งหมด</button>':''}</div>
+  ${K.length?`<div class="lbl">การเคลื่อนจากคีย์นี้ไปคีย์ถัดไป</div><div class="chips">${[['ease','นุ่ม'],['linear','เท่ากัน'],['hold','กระโดด']].map(([e,n])=>`<button data-kfe="${e}" class="${on>=0&&(K[on].e||'ease')===e?'on':''}"${on<0?' disabled':''}>${n}</button>`).join('')}</div>
+  <div class="lbl">คีย์ทั้งหมด (${K.length})</div><div class="chips">${K.map((q,j)=>`<button data-kfg="${j}" class="${j===on?'on':''}">◆ ${q.t.toFixed(2)}s</button>`).join('')}</div>`:''}
+  ${k==='clip'?'<div class="lbl">ท่าสำเร็จรูป (ใส่คีย์ให้ทั้งคลิป)</div><div class="chips"><button data-kfp="zin">ซูมเข้าช้าๆ</button><button data-kfp="zout">ซูมออก</button><button data-kfp="pl">แพนซ้าย→ขวา</button><button data-kfp="pr">แพนขวา→ซ้าย</button><button data-kfp="punch">กระแทกซูม</button><button data-kfp="spin">หมุนเข้า</button></div>':''}</div>`}
+function proTabs(c,T){const V=c.kind==='video';const sp=T.find(x=>x[0]==='speed');
+  if(sp)sp[3]+=`<div class="lbl">ถอยหลัง / หยุดภาพ</div><label class="ck"><input type="checkbox" data-pro="rev"${c.rev?' checked':''}>⏪ เล่นถอยหลัง (ภาพและเสียง)</label><div class="btns" style="margin-top:6px"><button data-pa="freeze" data-s="1">🧊 หยุดภาพ 1 วิ</button><button data-pa="freeze" data-s="2">🧊 2 วิ</button><button data-pa="freeze" data-s="3">🧊 3 วิ</button></div><p class="mu" style="font-size:12px">หยุดภาพ = เอาเฟรมที่หัวเล่นมาค้างไว้ แล้วคลิปเล่นต่อหลังจากนั้น</p>`;
+  const vo=T.find(x=>x[0]==='voice');if(vo)vo[3]+=duckUI();
+  T.push(['kf','🔑','คีย์เฟรม',kfPanel('clip',c)]);
+  if(c.kind==='video'||c.kind==='image'){const k=T.find(x=>x[0]==='key');const segH=`<div class="lbl">🧍 ลบพื้นหลังคนอัตโนมัติ (ทุกเฟรม ไม่ต้องจอเขียว)</div><label class="ck"><input type="checkbox" data-pro="seg"${c.seg?' checked':''}>เปิดลบพื้นหลังคน</label>
+    ${c.seg?`<div class="chips">${[['blur','เบลอฉากหลัง'],['color','สีพื้น'],['gray','ฉากหลังขาวดำ'],['clear','โปร่งใส']].map(([v,n])=>`<button data-set="segBg" data-v="${v}" class="${(c.segBg||'blur')===v?'on':''}">${n}</button>`).join('')}</div>${(c.segBg==='color')?`<div class="row"><span>สีพื้น</span><input type="color" data-f="segC" value="${c.segC||'#00b140'}"></div>`:''}`+rng('segE','ขอบตัวคน (หด ← → ขยาย)',-1,1,.05,c.segE||0,'pm')+`<p class="mu" style="font-size:12px">${SEG?'พร้อมใช้':'ครั้งแรกจะโหลดตัวช่วยประมาณ 1 MB'} · โปร่งใส = ใช้กับวิดีโอซ้อนบนฉากอื่น</p>`:''}`;
+    if(k)k[3]=segH+k[3];else T.push(['key','🪄','ลบพื้นหลัง',segH])}
+  const fr=T.find(x=>x[0]==='frame');if(fr&&V)fr[3]+=`<div class="lbl">🎯 กล้องตามหน้าอัตโนมัติ</div><p class="mu" style="font-size:12px;margin:0 0 6px">คลิปแนวนอน → แนวตั้ง โดยกล้องเลื่อนตามหน้าคนตลอดคลิป (สร้างเป็นคีย์เฟรม แก้ต่อได้)</p><div class="btns"><button data-pa="reframe" class="pri">🎯 ให้กล้องตามหน้า</button></div>`}
+function duckUI(){const d=S.duck||{};return `<div class="lbl">🎚 ลดเพลงอัตโนมัติตอนมีคนพูด</div><label class="ck"><input type="checkbox" data-pro="duck"${d.on?' checked':''}>เปิดใช้ (ทั้งโปรเจกต์)</label>${d.on?`<label class="row"><span>เพลงเหลือ</span><input type="range" data-pro="duckamt" min="0" max=".8" step=".05" value="${d.amt==null?.25:d.amt}"><output>${Math.round((d.amt==null?.25:d.amt)*100)}%</output></label>`:''}<p class="mu" style="font-size:12px">ฟังเสียงพูดจากคลิปวิดีโอ และเสียงที่ติ๊กว่า "เป็นเสียงพูด" · ลดนอยส์/พูดชัด อยู่ในปุ่ม "เปลี่ยนเสียง" ด้านบน</p>`}
+function proInspExtra(){const it=cur();if(!it||!sel)return;if(sel.k==='text'||sel.k==='sticker'){let h='';if(sel.k==='text')h+=rng('arc','โค้งข้อความ (คว่ำ ← → หงาย)',-1,1,.02,it.arc||0,'pm');h+=kfPanel(sel.k,it);insp.insertAdjacentHTML('beforeend',`<details class="prox" open><summary>✨ โปร: ${sel.k==='text'?'โค้งข้อความ · ':''}คีย์เฟรม</summary>${h}</details>`)}
+  else if(sel.k==='audio'){const h=(it.mediaId&&!it.sfx?`<label class="ck"><input type="checkbox" data-pro="voice"${it.voice?' checked':''}>🗣 นี่คือเสียงพูด/พากย์ (ให้เพลงหลบ)</label>`:'')+duckUI()+kfPanel('audio',it);insp.insertAdjacentHTML('beforeend',`<details class="prox" open><summary>✨ โปร: เสียงพูด · ลดเพลงอัตโนมัติ · คีย์เฟรมความดัง</summary>${h}</details>`)}}
+function kfRefresh(){const P=insp.querySelector('.kfp');if(!P||!sel)return;const it=cur();if(!it)return;const k=P.dataset.kfk;if(document.activeElement&&document.activeElement.dataset&&document.activeElement.dataset.kf)return;
+  const l=kfLocal(k,it),v=kfAt(it,l);P.querySelectorAll('input[data-kf]').forEach(e=>{const p=e.dataset.kf;e.value=v[p];const o=e.parentElement.querySelector('output');if(o)o.textContent=p==='r'?Math.round(v[p])+'°':p==='x'||p==='y'?Math.round(v[p]*100):Math.round(v[p]*100)+'%'});
+  const lb=P.querySelector('.lbl');const on=(it.kf||[]).some(q=>Math.abs(q.t-l)<.04);if(lb)lb.innerHTML=`🔑 คีย์เฟรม · หัวเล่นที่ ${l.toFixed(2)} วิ ของชิ้นนี้ ${on?'<b class="kfon">◆ อยู่บนคีย์</b>':''}`}
+function kfUpsert(it,l,patch){it.kf=it.kf||[];let q=it.kf.find(z=>Math.abs(z.t-l)<.04);if(!q){q=Object.assign({},kfAt(it,l),{t:+l.toFixed(3),e:'ease'});it.kf.push(q);it.kf.sort((a,b)=>a.t-b.t)}Object.assign(q,patch);return q}
+function kfPreset(c,id){const d=cdur(c),E2=(a,b)=>[{t:0,...KF0(),...a,e:'ease'},{t:+d.toFixed(3),...KF0(),...b,e:'ease'}];
+  c.kf=id==='zin'?E2({s:1},{s:1.25}):id==='zout'?E2({s:1.3},{s:1}):id==='pl'?E2({s:1.25,x:-.12},{s:1.25,x:.12}):id==='pr'?E2({s:1.25,x:.12},{s:1.25,x:-.12}):id==='spin'?[{t:0,...KF0(),s:.4,r:-90,o:0,e:'ease'},{t:Math.min(.6,d/2),...KF0(),e:'ease'}]
+  :[{t:0,...KF0(),s:1,e:'linear'},{t:Math.min(.12,d/4),...KF0(),s:1.35,e:'ease'},{t:Math.min(.6,d/2),...KF0(),s:1.08,e:'ease'}]}
+let kfPend=null;
+insp.addEventListener('input',e=>{const el=e.target;if(el.dataset.kf){const it=cur();if(!it)return;const k=el.closest('.kfp').dataset.kfk,l=kfLocal(k,it);if(!kfPend)kfPend=snap();kfUpsert(it,l,{[el.dataset.kf]:parseFloat(el.value)});const o=el.parentElement.querySelector('output'),p=el.dataset.kf,v=+el.value;if(o)o.textContent=p==='r'?Math.round(v)+'°':p==='x'||p==='y'?Math.round(v*100):Math.round(v*100)+'%';sync();draw();return}
+  if(el.dataset.pro==='duckamt'){S.duck.amt=+el.value;const o=el.parentElement.querySelector('output');if(o)o.textContent=Math.round(S.duck.amt*100)+'%'}});
+insp.addEventListener('change',e=>{const el=e.target;if(el.dataset.kf){if(kfPend){commit(kfPend);kfPend=null}renderTL();renderInsp();return}const pr=el.dataset.pro;if(!pr)return;const it=cur(),p=snap();
+  if(pr==='rev'&&it){it.rev=el.checked;toast(el.checked?'⏪ กำลังเตรียมคลิปถอยหลัง…':'เล่นปกติแล้ว')}
+  else if(pr==='seg'&&it){it.seg=el.checked;if(it.seg)segLoad().catch(()=>{})}
+  else if(pr==='voice'&&it){it.voice=el.checked}
+  else if(pr==='duck'){S.duck=Object.assign({amt:.25},S.duck||{},{on:el.checked});if(el.checked)toast('🎚 กำลังฟังเสียงพูดเพื่อลดเพลงอัตโนมัติ…')}
+  else if(pr==='duckamt'){DUCK.key=''}
+  commit(p);after()});
+insp.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const it=cur();
+  if(b.dataset.kfa||b.dataset.kfe||b.dataset.kfg!=null||b.dataset.kfp){if(!it)return;const P=b.closest('.kfp'),k=P.dataset.kfk,l=kfLocal(k,it),p=snap(),K=it.kf||[],s0=kfStart(k,it);
+    if(b.dataset.kfa==='add')kfUpsert(it,l,{});else if(b.dataset.kfa==='del')it.kf=K.filter(q=>Math.abs(q.t-l)>=.04);else if(b.dataset.kfa==='clr')it.kf=[];
+    else if(b.dataset.kfa==='prev'||b.dataset.kfa==='next'){const q=b.dataset.kfa==='next'?K.find(z=>z.t>l+.04):K.slice().reverse().find(z=>z.t<l-.04);if(q){t=s0+q.t;sync();draw();updPH()}renderInsp();return}
+    else if(b.dataset.kfe){const q=K.find(z=>Math.abs(z.t-l)<.04);if(q)q.e=b.dataset.kfe}
+    else if(b.dataset.kfg!=null){const q=K[+b.dataset.kfg];if(q){t=s0+q.t+1e-4;sync();draw();updPH()}renderInsp();return}
+    else if(b.dataset.kfp)kfPreset(it,b.dataset.kfp);
+    commit(p);after();return}
+  if(b.dataset.pa==='freeze'){freezeFrame(it,+b.dataset.s).catch(()=>toast('หยุดภาพไม่สำเร็จ'));return}
+  if(b.dataset.pa==='reframe'){autoReframe(it);return}});
+
+/* ---------- curved text ---------- */
+function arcDraw(x,z,y,st,RUNS){if(!x.arc)return false;const gs=segG?[...segG.segment(z)].map(g=>g.segment):[...z];const ws=gs.map(g=>{ctx.font=RUNS(g)[0]?RUNS(g)[0][1]:ctx.font;return ctx.measureText(g).width});const tw=ws.reduce((a,b)=>a+b,0)||1;
+  const ang=x.arc*Math.PI*.9,R=tw/Math.abs(ang),sg=x.arc>0?1:-1;let pos=0;gs.forEach((g,i)=>{const th=(pos+ws[i]/2-tw/2)/R;pos+=ws[i];ctx.save();ctx.translate(R*Math.sin(th),y+sg*R*(1-Math.cos(th)));ctx.rotate(sg*th);const f=RUNS(g)[0];if(f)ctx.font=f[1];if(st)ctx.strokeText(g,-ws[i]/2,0);else ctx.fillText(g,-ws[i]/2,0);ctx.restore()});return true}
+
+/* ---------- PRO hub ---------- */
+function openPro(title,html){let m=$('#proM');if(!m){m=document.createElement('div');m.id='proM';m.hidden=true;m.innerHTML='<div class="card"><h2 id="proT"></h2><div id="proB"></div><div class="acts"><button id="proX">ปิด</button></div></div>';document.body.appendChild(m);
+    m.addEventListener('click',e=>{if(e.target===m||e.target.id==='proX')closePro();const b=e.target.closest('[data-hub]');if(b)hubAct(b.dataset.hub,b)})}
+  $('#proT').textContent=title;$('#proB').innerHTML=html;m.hidden=false}
+function closePro(){const m=$('#proM');if(m)m.hidden=true}
+function hubHome(){openPro('🚀 เครื่องมือโปร คัตไว',`<div class="hub">
+  <button data-hub="hook"><b>🎯 ให้คะแนน Hook</b><span>ตรวจ 3 วินาทีแรกก่อนโพสต์ พร้อมวิธีแก้</span></button>
+  <button data-hub="ab"><b>🧪 แตกเวอร์ชันยิงแอด A/B</b><span>คลิปเดียว → หลายแบบ สลับ Hook ซับ เพลง</span></button>
+  <button data-hub="live"><b>🔴 ตัดไลฟ์เป็นคลิปสั้น</b><span>หาช่วงพูดเร้าใจ ตัดเป็นหลายคลิปอัตโนมัติ</span></button>
+  <button data-hub="tts"><b>🗣 เสียงพากย์ AI ภาษาไทย</b><span>พิมพ์ข้อความ ได้เสียงพากย์ ทำในเครื่อง</span></button>
+  <button data-hub="promo"><b>🏷 ป้ายราคา / โปรโมชั่น</b><span>ลด 50% · ส่งฟรี · ราคาขีดฆ่า · ของแถม</span></button>
+  <button data-hub="brand"><b>🎨 ชุดแบรนด์ (Brand kit)</b><span>โลโก้ สี ฟอนต์ ใส่ทุกคลิปในคลิกเดียว</span></button>
+  <button data-hub="marker"><b>📍 มาร์กเกอร์</b><span>กด M ใส่จุด · Alt+← → กระโดด</span></button></div>
+  <p class="mu" style="font-size:12px">ในคลิปแต่ละอัน: แท็บ 🔑 คีย์เฟรม · ⚡ ความเร็ว (ถอยหลัง/หยุดภาพ) · 🪄 ลบพื้นหลังคน · 🖼 กล้องตามหน้า · 🎙 ลดนอยส์/พูดชัด/ลดเพลงอัตโนมัติ</p>`)}
+function hubAct(a,b){({hook:hookScore,ab:abUI,live:liveUI,tts:ttsUI,promo:promoUI,brand:brandUI,marker:()=>{closePro();addMarker()},home:hubHome}[a]||(()=>{}))(b)}
+
+/* ---- hook score ---- */
+async function hookScore(){const T=total();if(!S.clips.length)return openPro('🎯 คะแนน Hook','<p>ยังไม่มีคลิป</p>');const st=starts(),tips=[],good=[];let sc=50;
+  const early=S.texts.filter(x=>x.start<1.2&&x.text.trim()),cuts=st.filter(s=>s>0&&s<3).length,c0=S.clips[0];
+  if(early.length){sc+=14;good.push('มีข้อความขึ้นภายใน 1 วินาทีแรก')}else{sc-=10;tips.push('ใส่ข้อความ Hook ตัวใหญ่ใน 1 วินาทีแรก เช่น "หยุดเลื่อนก่อน!" หรือบอกราคา/ประโยชน์ทันที')}
+  if(cuts>=1){sc+=10;good.push(`มีการเปลี่ยนช็อต ${cuts} ครั้งใน 3 วินาทีแรก`)}else if(cdur(c0)>3&&!(c0.kf&&c0.kf.length)&&!c0.kb&&(c0.acmb||'none')==='none'){sc-=8;tips.push('ช็อตแรกยาวเกิน 3 วิ และภาพนิ่ง — ตัดให้สั้นลง หรือใส่ซูม/คีย์เฟรมให้ภาพขยับ')}
+  if(c0.tin&&c0.tin!=='none'&&c0.tin!=='fade'||c0.ain&&c0.ain!=='none'||(c0.kf&&c0.kf.length>1)){sc+=6;good.push('ช็อตแรกมีการเคลื่อนไหว/เอฟเฟกต์เปิด')}
+  const sfx0=S.audios.filter(x=>x.sfx&&x.start<1.5).length;if(sfx0){sc+=5;good.push('มีเสียงเอฟเฟกต์ช่วงเปิด')}else tips.push('ใส่เสียงเอฟเฟกต์ (วูบ/ตึง) ตอนเปิดคลิป ช่วยดึงหู')
+  const mus=S.audios.some(x=>x.mediaId&&!x.voice);if(mus){sc+=4;good.push('มีเพลงประกอบ')}else tips.push('ใส่เพลงประกอบ จะช่วยให้คนดูอยู่ต่อ')
+  const subs=S.texts.length>=Math.max(2,T/6);if(subs){sc+=6;good.push('มีซับ/ข้อความตลอดคลิป (คนดูแบบปิดเสียงได้)')}else tips.push('ใส่ซับตลอดคลิป — คนส่วนใหญ่ดูแบบปิดเสียง (ใช้ "ถอดเสียงเป็นซับ")')
+  if(T<7){sc-=6;tips.push('คลิปสั้นมาก ลองเพิ่มเนื้อหาให้ 10–30 วิ')}else if(T<=45){sc+=6;good.push(`ความยาว ${fmt(T)} เหมาะกับ TikTok/Reels`)}else{sc-=6;tips.push(`คลิปยาว ${fmt(T)} — สำหรับแอด/ขายของ ลองตัดให้เหลือไม่เกิน 30–45 วิ`)}
+  let sil=null;try{if(c0.kind==='video'&&c0.vol>0){const A0=await srcAudio(M(c0.mediaId)),A=A0.x,sr=A0.sr;let first=null;for(let l=0;l<Math.min(3,cdur(c0));l+=.05){const s=Math.round(srcAt(c0,l)*sr);let e=0;for(let k=0;k<sr*.05;k++){const v=A[s+k]||0;e+=v*v}if(Math.sqrt(e/(sr*.05))>.03){first=l;break}}sil=first}}catch(_){}
+  if(sil!=null){if(sil>.8){sc-=8;tips.push(`เสียงพูดเริ่มช้า (${sil.toFixed(1)} วิ) — ตัดช่วงเงียบตอนต้นออก ให้พูดทันที`)}else{sc+=5;good.push('เริ่มพูดทันที ไม่มีช่วงเงียบตอนต้น')}}
+  const wds=early.map(x=>x.text).join(' ');if(/\d|บาท|ลด|ฟรี|%|โปร|แถม/.test(wds)){sc+=6;good.push('Hook มีตัวเลข/ราคา/โปรโมชั่น (ดึงคนซื้อได้ดี)')}else if(early.length)tips.push('ลองใส่ตัวเลขหรือราคาใน Hook เช่น "ลด 50% วันนี้วันเดียว"')
+  if(/\?|ไหม|มั้ย|ยัง|รู้|ทำไม|อย่า|หยุด/.test(wds)){sc+=4;good.push('Hook เป็นคำถาม/คำสั่ง ชวนให้ดูต่อ')}
+  sc=Math.round(clamp(sc,5,99));const col=sc>=75?'#3ee6a0':sc>=55?'#ffc93c':'#ff4f6e',lv=sc>=75?'ดีมาก พร้อมโพสต์':sc>=55?'พอใช้ ปรับอีกนิดจะดีขึ้น':'ควรปรับก่อนโพสต์';
+  openPro('🎯 คะแนน Hook (3 วินาทีแรก)',`<div class="hsc" style="--c:${col}"><b>${sc}</b><span>/100 · ${lv}</span></div>${good.length?'<div class="lbl">✅ ทำได้ดี</div><ul>'+good.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>':''}${tips.length?'<div class="lbl">💡 วิธีทำให้ดีขึ้น</div><ul>'+tips.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>':''}
+  <p class="mu" style="font-size:12px">คะแนนนี้ประเมินจากโครงสร้างคลิป (ข้อความ การตัด เสียง ความยาว) ไม่ได้รับประกันยอดวิว</p><div class="btns"><button data-hub="ab" class="pri">🧪 แตกเวอร์ชัน A/B</button><button data-hub="home">← เครื่องมือโปร</button></div>`)}
+
+/* ---- A/B versions ---- */
+const HOOKS=['หยุดเลื่อนก่อน! ✋','รู้ยัง? ของมันต้องมี 🔥','ลดแรง วันนี้วันเดียว!','ใครยังไม่มี พลาดมาก 😱','ดูให้จบ แล้วจะรู้ว่าทำไมขายดี','3 เหตุผลที่ต้องมี 👇','ก่อน vs หลังใช้ 😳','ราคานี้ หาที่ไหนไม่ได้แล้ว'];
+function abUI(){openPro('🧪 แตกเวอร์ชันยิงแอด A/B',`<p class="mu">สร้าง Sequence ใหม่หลายอัน จากคลิปปัจจุบัน แต่ละอันมี Hook ต่างกัน เอาไปยิงแอดแล้วดูว่าแบบไหนคนดูต่อ/ซื้อมากสุด</p>
+  <label class="row"><span>จำนวนเวอร์ชัน</span><select id="abN"><option>3</option><option selected>4</option><option>5</option></select></label>
+  <div class="lbl">สิ่งที่จะสลับ</div><label class="ck"><input type="checkbox" id="abH" checked>ข้อความ Hook 1.5 วิแรก</label><label class="ck"><input type="checkbox" id="abO" checked>ช็อตเปิด (ย้ายช็อตเด็ดขึ้นก่อน)</label><label class="ck"><input type="checkbox" id="abF" checked>เอฟเฟกต์เปิด/จังหวะ (ซูมกระแทก, แฟลช)</label><label class="ck"><input type="checkbox" id="abS">สไตล์ซับ</label>
+  <div class="lbl">ข้อความ Hook (1 บรรทัด = 1 แบบ แก้ได้)</div><textarea id="abT" rows="5">${HOOKS.slice(0,5).join('\n')}</textarea>
+  <div class="btns"><button data-hub="abgo" class="pri">สร้างเวอร์ชัน</button><button data-hub="home">← กลับ</button></div>`);$('#proM').querySelector('[data-hub=abgo]').onclick=abGo}
+function abGo(){const n=+$('#abN').value,hooks=$('#abT').value.split('\n').map(s=>s.trim()).filter(Boolean),opt={h:$('#abH').checked,o:$('#abO').checked,f:$('#abF').checked,s:$('#abS').checked};if(!S.clips.length)return toast('ยังไม่มีคลิป');
+  seqSave();const base=SEQ.cur,baseName=SEQ.list[base].name,src=S;const FXS=['punch','flash','zin','spin','pulse'],STY=['stroke','box','red','neon','outline','d3'];let made=0;
+  for(let i=0;i<n;i++){const C=seqClone(src);const L=String.fromCharCode(65+i);
+    if(opt.o&&i>0&&C.clips.length>1){const j=1+((i-1)%(C.clips.length-1));const[c]=C.clips.splice(j,1);C.clips.unshift(c);C.clips.forEach(z=>{if(z.tin==='typereveal')z.tin='none'});C.clips[0].tin='none'}
+    if(opt.f&&i>0){const c0=C.clips[0],f=FXS[(i-1)%FXS.length],d=cdur(c0);if(f==='punch'||f==='zin'||f==='spin'){kfPreset(c0,f)}else if(f==='flash'){c0.tin='flashzoom'}else{c0.acmb='pulse'}C.beatFx=i%2?'zoomcut':'pulse'}
+    if(opt.h&&hooks.length){const h=hooks[i%hooks.length];C.texts=C.texts.filter(x=>!x.ab);const x=newText(h);x.start=0;x.dur=1.6;x.y=.2;x.size=104;x.style=STY[i%STY.length];x.anim='pop';x.ab=1;C.texts.push(x)}
+    if(opt.s){const s=STY[(i+2)%STY.length];C.texts.forEach(x=>{if(!x.ab)x.style=s})}
+    SEQ.n++;SEQ.list.push({id:'q'+SEQ.n+Math.random().toString(36).slice(2,5),name:`${baseName} · เวอร์ชัน ${L}`,S:C,ratio,U:[],R:[],t:0,pps});made++}
+  seqLoad(SEQ.list.length-n);closePro();toast(`🧪 สร้าง ${made} เวอร์ชันแล้ว (ดูที่แถบ Sequence ด้านล่าง) — ส่งออกทีละอันไปยิงแอด`)}
+
+/* ---- live -> short clips ---- */
+function liveUI(){const vids=MEDIA.filter(m=>m.kind==='video'&&m.url);openPro('🔴 ตัดไลฟ์เป็นคลิปสั้น',vids.length?`<p class="mu">เลือกไฟล์ไลฟ์ (ยาวแค่ไหนก็ได้) แอปจะฟังเสียงหาช่วงที่พูดต่อเนื่อง เสียงดัง เร้าใจ เช่น ตอนโชว์สินค้า/บอกราคา แล้วตัดเป็น Sequence ละคลิป ทำในเครื่อง ไม่อัปโหลด</p>
+  <label class="row"><span>ไฟล์ไลฟ์</span><select id="lvM">${vids.map(m=>`<option value="${m.id}">${esc(m.name)} · ${fmt(m.dur||0)}</option>`).join('')}</select></label>
+  <label class="row"><span>จำนวนคลิป</span><select id="lvN"><option>3</option><option selected>5</option><option>8</option><option>10</option><option>15</option></select></label>
+  <label class="row"><span>ความยาวต่อคลิป</span><select id="lvL"><option value="15">15 วิ</option><option value="25" selected>25 วิ</option><option value="40">40 วิ</option><option value="60">60 วิ</option></select></label>
+  <label class="ck"><input type="checkbox" id="lvHook" checked>ใส่ข้อความ Hook + เพลงหลบเสียงพูด</label><label class="ck"><input type="checkbox" id="lvSil" checked>ตัดช่วงเงียบ/ช่วงพักออก</label>
+  <div class="pbar"><i id="lvBar"></i></div><p class="mu" id="lvSt"></p><div class="btns"><button id="lvGo" class="pri">เริ่มหาช่วงเด็ด</button><button data-hub="home">← กลับ</button></div>`:'<p>นำเข้าไฟล์ไลฟ์ (วิดีโอ) ในแอปก่อน แล้วกลับมาที่นี่</p><div class="btns"><button data-hub="home">← กลับ</button></div>');const g=$('#lvGo');if(g)g.onclick=liveGo}
+async function liveGo(){const m=M($('#lvM').value),N=+$('#lvN').value,LEN=+$('#lvL').value,hook=$('#lvHook').checked,trim=$('#lvSil').checked;const st=$('#lvSt'),bar=$('#lvBar');$('#lvGo').disabled=true;
+  try{st.textContent='กำลังถอดเสียงจากไฟล์… (ไฟล์ยาวอาจใช้เวลาสักครู่)';const A0=await srcAudio(m),A=A0.x,sr=A0.sr,secs=Math.floor(A.length/sr);if(secs<LEN+5)throw new Error('short');
+    const rms=new Float32Array(secs*4);for(let i=0;i<rms.length;i++){let e=0;const s=Math.floor(i*sr/4),n=Math.floor(sr/4);for(let k=0;k<n;k++){const v=A[s+k]||0;e+=v*v}rms[i]=Math.sqrt(e/n);if(i%400===0){bar.style.width=Math.round(i/rms.length*50)+'%';await new Promise(r=>setTimeout(r))}}
+    const srt=Array.from(rms).sort((a,b)=>a-b),p20=srt[Math.floor(srt.length*.2)],p90=srt[Math.floor(srt.length*.9)]||1e-3,thr=p20+(p90-p20)*.25;
+    /* score each window: talking time, loudness, and how lively the voice is (variation) */
+    const W4=LEN*4,score=[];for(let s=0;s+W4<rms.length;s+=4){let talk=0,sum=0,vr=0;for(let k=s;k<s+W4;k++){const v=rms[k];if(v>thr)talk++;sum+=v;if(k>s)vr+=Math.abs(v-rms[k-1])}score.push([s/4,talk/W4*.5+Math.min(1,sum/W4/p90)*.3+Math.min(1,vr/W4/p90*3)*.2])}
+    score.sort((a,b)=>b[1]-a[1]);const pick=[];for(const[s0]of score){if(pick.length>=N)break;if(pick.every(p=>Math.abs(p-s0)>=LEN+2))pick.push(s0)}pick.sort((a,b)=>a-b);bar.style.width='70%';
+    if(!pick.length)throw new Error('none');seqSave();const first=SEQ.list.length;
+    pick.forEach((s0,j)=>{/* snap start/end to a pause so words are not cut */const snapT=(t0,dir)=>{let best=t0,bv=1e9;for(let d=-1.5;d<=1.5;d+=.25){const i=Math.round((t0+d)*4);if(i<0||i>=rms.length)continue;if(rms[i]<bv){bv=rms[i];best=t0+d}}return clamp(best,0,secs)};
+      const a=snapT(s0,-1),b=snapT(s0+LEN,1);let parts=[[a,b]];
+      if(trim){parts=[];let cur=null,quiet=0;for(let i=Math.floor(a*4);i<Math.ceil(b*4);i++){const on=rms[i]>thr*.8;if(on){if(!cur)cur=[i/4,i/4];cur[1]=(i+1)/4;quiet=0}else if(cur&&++quiet>=4){parts.push([Math.max(a,cur[0]-.15),Math.min(b,cur[1]+.2)]);cur=null}}if(cur)parts.push([Math.max(a,cur[0]-.15),Math.min(b,cur[1]+.2)]);parts=parts.filter(p=>p[1]-p[0]>.6);if(!parts.length)parts=[[a,b]]}
+      const C={clips:[],texts:[],audios:[],stickers:[]};parts.forEach((p,k)=>{const c=newClip(m);c.in=p[0];c.out=p[1];c.tin=k?'none':'fade';C.clips.push(c)});
+      if(hook){const x=newText(['🔥 ช่วงเด็ดจากไลฟ์','ของมันต้องมี!','ราคานี้วันนี้เท่านั้น','ดูให้จบ!','รีบเลย ของมีจำกัด'][j%5]);x.start=0;x.dur=1.6;x.y=.18;x.size=100;x.anim='pop';C.texts.push(x);C.duck={on:true,amt:.25}}
+      SEQ.n++;SEQ.list.push({id:'q'+SEQ.n+Math.random().toString(36).slice(2,5),name:`ไลฟ์ ${j+1} · ${fmt(a)}`,S:C,ratio,U:[],R:[],t:0,pps})});
+    bar.style.width='100%';seqLoad(first);closePro();toast(`🔴 ตัดได้ ${pick.length} คลิปจากไลฟ์แล้ว — อยู่ในแถบ Sequence · ถอดเสียงเป็นซับต่อได้ทีละคลิป`)}
+  catch(e){console.warn('liveGo',e);st.textContent=e.message==='short'?`ไฟล์สั้นเกินไปสำหรับคลิปยาว ${LEN} วิ`:'ทำไม่สำเร็จ — ลองไฟล์อื่น หรือเลือกความยาวสั้นลง';$('#lvGo').disabled=false}}
+
+/* ---- Thai TTS UI ---- */
+function ttsUI(){openPro('🗣 เสียงพากย์ AI ภาษาไทย',`<textarea id="ttsT" rows="5" placeholder="พิมพ์ข้อความที่จะให้พากย์ เช่น สินค้าตัวนี้ลดเหลือ 199 บาท วันนี้วันเดียว ส่งฟรีทั่วประเทศ">${esc((cur()&&sel.k==='text'&&cur().text)||'')}</textarea>
+  <label class="row"><span>ความเร็วพูด</span><input type="range" id="ttsR" min=".7" max="1.6" step=".05" value="1.1"><output id="ttsRo">1.1x</output></label>
+  <label class="ck"><input type="checkbox" id="ttsSub" checked>ใส่ข้อความเป็นซับด้วย</label><label class="ck"><input type="checkbox" id="ttsDk" checked>ให้เพลงหลบตอนพากย์</label>
+  <div class="pbar"><i id="ttsBar"></i></div><p class="mu" id="ttsSt" style="font-size:12px">ครั้งแรกโหลดโมเดลเสียงประมาณ 115 MB แล้วเก็บไว้ในเครื่อง ครั้งต่อไปเร็ว · โมเดล MMS-TTS ของ Meta (สัญญาอนุญาต CC BY-NC 4.0: ใช้ฟรีสำหรับงานที่ไม่ใช่เชิงพาณิชย์)</p>
+  <div class="btns"><button id="ttsGo" class="pri">🗣 สร้างเสียงพากย์</button><button id="ttsPv">▶ ฟังก่อน</button><button data-hub="home">← กลับ</button></div><audio id="ttsA" controls hidden style="width:100%;margin-top:8px"></audio>`);
+  $('#ttsR').oninput=e=>$('#ttsRo').textContent=(+e.target.value).toFixed(2)+'x';let last=null;
+  const make=async()=>{const s=$('#ttsT').value.trim();if(!s){toast('พิมพ์ข้อความก่อน');return null}const st=$('#ttsSt'),bar=$('#ttsBar');$('#ttsGo').disabled=$('#ttsPv').disabled=true;st.textContent='กำลังเตรียม…';
+    try{const b=await ttsSynth(s,+$('#ttsR').value,p=>{bar.style.width=Math.round(p*100)+'%';st.textContent=p<.8?`กำลังโหลดโมเดลเสียง ${Math.round(p/.8*100)}%`:'กำลังสร้างเสียง…'});st.textContent='เสร็จแล้ว';last={s,b};return last}
+    catch(e){st.textContent='สร้างเสียงไม่สำเร็จ — ต้องต่ออินเทอร์เน็ตครั้งแรก และใช้ Chrome/Edge บนคอมพิวเตอร์ ('+String(e.message||e).slice(0,80)+')';return null}finally{$('#ttsGo').disabled=$('#ttsPv').disabled=false}};
+  $('#ttsPv').onclick=async()=>{const r=last&&last.s===$('#ttsT').value.trim()?last:await make();if(!r)return;const a=$('#ttsA');a.hidden=false;a.src=URL.createObjectURL(r.b);a.play().catch(()=>{})};
+  $('#ttsGo').onclick=async()=>{const r=last&&last.s===$('#ttsT').value.trim()?last:await make();if(!r)return;initAudio();const p=snap();const m=await proAddMedia(r.b,'พากย์ '+r.s.slice(0,20)+'.wav');
+    const x={id:nid(),mediaId:m.id,start:t,in:0,out:m.dur,vol:1,fin:0,fout:0,voice:true,tts:r.s};S.audios.push(x);
+    if($('#ttsSub').checked){const words=r.s.split(/\s+/).filter(Boolean);const per=Math.max(1,Math.ceil(words.length/Math.max(1,Math.round(m.dur/2.2))));let k=0;const n=Math.ceil(words.length/per);for(let i=0;i<words.length;i+=per){const tx=newText(words.slice(i,i+per).join(' '));tx.start=t+m.dur*k/n;tx.dur=m.dur/n;tx.y=.78;tx.size=72;tx.anim='pop';S.texts.push(tx);k++}}
+    if($('#ttsDk').checked)S.duck=Object.assign({amt:.25},S.duck||{},{on:true});sel={k:'audio',id:x.id};commit(p);after();closePro();toast('🗣 ใส่เสียงพากย์ที่หัวเล่นแล้ว')}}
+
+/* ---- promo badges ---- */
+const PROMOS=[['sale','ลด 50%','#ff2d55','#fff'],['free','ส่งฟรี','#00b86b','#fff'],['price','฿199','#ffd400','#111'],['strike','฿399 → ฿199','#111','#ffd400'],['gift','🎁 ของแถม','#7c4dff','#fff'],['hot','🔥 ขายดี','#ff6a00','#fff'],['limited','⏰ วันนี้วันเดียว','#e01414','#fff'],['cod','เก็บเงินปลายทาง','#1e88e5','#fff'],['new','NEW สินค้าใหม่','#111','#fff'],['cart','🛒 กดตะกร้าเลย','#ff4f6e','#fff']];
+function promoUI(){openPro('🏷 ป้ายราคา / โปรโมชั่น',`<p class="mu">แก้ข้อความได้ กดป้ายเพื่อวางที่หัวเล่น (ลาก/ปรับขนาดบนจอได้เหมือนสติกเกอร์)</p><div class="promos">${PROMOS.map(([k,s,bg,fg],i)=>`<div class="pr"><canvas data-pi="${i}" width="300" height="110"></canvas><input data-pt="${i}" value="${esc(s)}"><button data-pgo="${i}" class="pri">วาง</button></div>`).join('')}</div><div class="btns"><button data-hub="home">← กลับ</button></div>`);
+  const B=$('#proB');const redraw=i=>{const c=B.querySelector(`canvas[data-pi="${i}"]`);badgeDraw(c,PROMOS[i],B.querySelector(`input[data-pt="${i}"]`).value)};PROMOS.forEach((_,i)=>redraw(i));
+  B.oninput=e=>{if(e.target.dataset.pt!=null)redraw(+e.target.dataset.pt)};B.onclick=async e=>{const b=e.target.closest('[data-pgo]');if(!b)return;const i=+b.dataset.pgo,c=document.createElement('canvas');badgeDraw(c,PROMOS[i],B.querySelector(`input[data-pt="${i}"]`).value,3);
+    const blob=await new Promise(r=>c.toBlob(r,'image/png'));const p=snap();const m=await proAddMedia(blob,'ป้าย '+PROMOS[i][1]+'.png');const x={id:nid(),mediaId:m.id,start:t,dur:Math.min(4,Math.max(1,total()-t)||3),x:.5,y:.72,w:.55,shape:'none',anim:'pop',in:0,vol:0,op:1,blend:'source-over',mo:'pulse'};S.stickers.push(x);sel={k:'sticker',id:x.id};commit(p);after();closePro();toast('🏷 วางป้ายแล้ว')}}
+function badgeDraw(c,P,txt,k=1){const[kind,,bg,fg]=P;const g=c.getContext('2d');g.font=`800 ${46*k}px Kanit, sans-serif`;let tw=g.measureText(txt).width;const w=Math.ceil(tw+70*k),h=Math.ceil(100*k);c.width=w;c.height=h;g.font=`800 ${46*k}px Kanit, sans-serif`;g.textBaseline='middle';
+  const r=h/2*.5;g.fillStyle='rgba(0,0,0,.35)';g.beginPath();g.roundRect?g.roundRect(4*k,8*k,w-8*k,h-12*k,r):g.rect(4*k,8*k,w-8*k,h-12*k);g.fill();g.fillStyle=bg;g.beginPath();g.roundRect?g.roundRect(4*k,4*k,w-8*k,h-12*k,r):g.rect(4*k,4*k,w-8*k,h-12*k);g.fill();g.lineWidth=4*k;g.strokeStyle='rgba(255,255,255,.9)';g.stroke();
+  if(kind==='strike'&&txt.includes('→')){const[a,b]=txt.split('→').map(s=>s.trim());g.font=`700 ${34*k}px Kanit, sans-serif`;const aw=g.measureText(a+' ').width;g.font=`800 ${50*k}px Kanit, sans-serif`;const bw=g.measureText(b).width,x0=(w-aw-bw)/2,y=(h-8*k)/2;
+    g.font=`700 ${34*k}px Kanit, sans-serif`;g.fillStyle='rgba(255,255,255,.75)';g.fillText(a,x0,y);g.strokeStyle='#ff2d55';g.lineWidth=5*k;g.beginPath();g.moveTo(x0-3*k,y);g.lineTo(x0+aw-10*k,y);g.stroke();g.font=`800 ${50*k}px Kanit, sans-serif`;g.fillStyle=fg;g.fillText(b,x0+aw,y);return}
+  g.fillStyle=fg;g.textAlign='center';g.fillText(txt,w/2,(h-8*k)/2)}
+
+/* ---- brand kit ---- */
+function brandGet(){try{return JSON.parse(localStorage.getItem('kw-brand')||'null')||{}}catch(_){return{}}}
+function brandUI(){const B=brandGet();openPro('🎨 ชุดแบรนด์',`<p class="mu">ตั้งครั้งเดียว ใช้ได้ทุกคลิป: โลโก้มุมจอ สีและฟอนต์ของข้อความ (เก็บในเครื่องนี้${typeof acIn==='function'&&acIn()?' และในบัญชี':''})</p>
+  <label class="row"><span>ชื่อร้าน/แบรนด์</span><input id="bkN" value="${esc(B.name||'')}" placeholder="เช่น ร้านคัตไว"></label>
+  <div class="row"><span>โลโก้</span><span><input type="file" id="bkF" accept="image/*" style="max-width:180px">${B.logo?'<img src="'+B.logo+'" style="height:36px;vertical-align:middle;border-radius:6px">':''}</span></div>
+  <label class="row"><span>ตำแหน่งโลโก้</span><select id="bkP">${[['tr','มุมขวาบน'],['tl','มุมซ้ายบน'],['br','มุมขวาล่าง'],['bl','มุมซ้ายล่าง']].map(([v,n])=>`<option value="${v}"${(B.pos||'tr')===v?' selected':''}>${n}</option>`).join('')}</select></label>
+  <div class="row"><span>สีหลัก / สีรอง</span><span class="cols"><input type="color" id="bkC1" value="${B.c1||'#ff4f6e'}"><input type="color" id="bkC2" value="${B.c2||'#ffffff'}"></span></div>
+  <label class="row"><span>ฟอนต์</span><select id="bkFo">${FONTS.map(([f])=>`<option${f===(B.font||'Kanit')?' selected':''}>${f}</option>`).join('')}</select></label>
+  <label class="ck"><input type="checkbox" id="bkE"${B.end!==false?' checked':''}>ใส่ข้อความปิดท้ายด้วยชื่อร้าน</label>
+  <div class="btns"><button id="bkSave">บันทึก</button><button id="bkApply" class="pri">ใส่ให้คลิปนี้</button><button data-hub="home">← กลับ</button></div>`);
+  const read=async()=>{const o=Object.assign(brandGet(),{name:$('#bkN').value.trim(),pos:$('#bkP').value,c1:$('#bkC1').value,c2:$('#bkC2').value,font:$('#bkFo').value,end:$('#bkE').checked});const f=$('#bkF').files[0];
+    if(f){const im=await loadImg(URL.createObjectURL(f));const c=document.createElement('canvas'),k=Math.min(1,400/Math.max(im.naturalWidth,im.naturalHeight));c.width=Math.round(im.naturalWidth*k);c.height=Math.round(im.naturalHeight*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);o.logo=c.toDataURL('image/png')}
+    try{localStorage.setItem('kw-brand',JSON.stringify(o))}catch(_){}return o};
+  $('#bkSave').onclick=async()=>{await read();toast('บันทึกชุดแบรนด์แล้ว');brandUI()};
+  $('#bkApply').onclick=async()=>{const o=await read();const p=snap();const T=total()||3;
+    if(o.logo){const blob=await (await fetch(o.logo)).blob();const m=await proAddMedia(blob,'โลโก้.png');S.stickers=S.stickers.filter(x=>!x.brand);const P={tr:[.84,.08],tl:[.16,.08],br:[.84,.9],bl:[.16,.9]}[o.pos||'tr'];S.stickers.push({id:nid(),mediaId:m.id,start:0,dur:T,x:P[0],y:P[1],w:.2,shape:'none',anim:'none',in:0,vol:0,op:.92,blend:'source-over',brand:1})}
+    S.texts.forEach(x=>{if(x.brandEnd)return;x.font=o.font||x.font;if(x.style==='box'||x.style==='outline'||x.style==='d3')x.bg=o.c1;x.color=x.style==='box'?(o.c2||'#fff'):x.color});
+    S.texts=S.texts.filter(x=>!x.brandEnd);if(o.end&&o.name){const x=newText(o.name);x.start=Math.max(0,T-2);x.dur=2;x.y=.5;x.size=110;x.style='box';x.bg=o.c1;x.color=o.c2;x.font=o.font||'Kanit';x.anim='pop';x.brandEnd=1;S.texts.push(x)}
+    commit(p);after();closePro();toast('🎨 ใส่ชุดแบรนด์แล้ว')}}
+
+/* ---------- wiring ---------- */
+{const _a=after;after=function(){_a();duckBuild();kfDiamonds()};
+ const _r=renderInsp;renderInsp=function(){_r();proInspExtra()};
+ const _p=updPH;updPH=function(){_p();kfRefresh()};
+ const _tl=renderTL;renderTL=function(){_tl();kfDiamonds()}}
+function kfDiamonds(){const st=starts();const add=(k,it,s0)=>{const el=document.querySelector(`.blk[data-k="${k}"][data-id="${it.id}"]`);if(!el)return;el.querySelectorAll('.kfd').forEach(e=>e.remove());for(const q of it.kf||[]){const d=document.createElement('i');d.className='kfd';d.style.left=(q.t*pps)+'px';el.appendChild(d)}};
+  S.clips.forEach((c,i)=>{if(c.kf&&c.kf.length)add('clip',c,st[i])});for(const x of S.texts)if(x.kf&&x.kf.length)add('text',x);for(const x of S.stickers)if(x.kf&&x.kf.length)add('sticker',x);for(const x of S.audios)if(x.kf&&x.kf.length)add('audio',x);
+  const r=$('#ruler');if(r){r.querySelectorAll('.mk').forEach(e=>e.remove());for(const m of S.markers||[]){const e=document.createElement('b');e.className='mk';e.style.left=m*pps+'px';e.title='มาร์กเกอร์ '+fmt(m);r.appendChild(e)}}}
+addEventListener('keydown',e=>{const tg=e.target;if(tg&&(tg.isContentEditable||/INPUT|TEXTAREA|SELECT/.test(tg.tagName)))return;if(e.ctrlKey||e.metaKey)return;
+  if(e.altKey&&(e.key==='ArrowRight'||e.key==='ArrowLeft')){e.preventDefault();e.stopImmediatePropagation();jumpMarker(e.key==='ArrowRight'?1:-1);return}
+  if(!e.altKey&&!e.shiftKey&&(e.key==='m'||e.key==='M')){e.preventDefault();e.stopImmediatePropagation();addMarker()}},true);
+{const st=document.createElement('style');st.textContent=`.kfd{position:absolute;bottom:3px;width:9px;height:9px;margin-left:-4px;background:var(--yl);transform:rotate(45deg);border:1px solid #000;pointer-events:none;z-index:2}
+#ruler .mk{position:absolute;top:0;bottom:0;width:0;border-left:2px solid #3ee6d4;pointer-events:none}#ruler .mk::before{content:'';position:absolute;top:0;left:-6px;border:5px solid transparent;border-top:8px solid #3ee6d4}
+.kfon{color:var(--yl);font-weight:700;margin-left:6px}.prox{margin-top:12px;border-top:1px solid var(--ln);padding-top:8px}.prox summary{cursor:pointer;font-weight:700;margin-bottom:6px}
+#proM{position:fixed;inset:0;z-index:72;background:rgba(10,8,14,.8);display:grid;place-items:center;padding:16px}#proM[hidden]{display:none}#proM .card{width:min(600px,100%);max-height:90vh;overflow:auto}#proM .acts{display:flex;justify-content:flex-end;margin-top:10px}
+#proM ul{margin:4px 0 10px 18px;padding:0}#proM li{margin:3px 0}.hub{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px;margin:6px 0 10px}.hub button{text-align:left;padding:12px;border-radius:12px;display:flex;flex-direction:column;gap:3px;height:auto}.hub b{font-size:15px}.hub span{font-size:12px;color:var(--mu);font-weight:400}
+.pbar{height:6px;background:var(--pn2);border-radius:4px;overflow:hidden;margin:8px 0}.pbar i{display:block;height:100%;width:0;background:var(--ac);transition:width .2s}
+.hsc{display:flex;align-items:baseline;gap:8px;margin:4px 0 10px}.hsc b{font-size:56px;color:var(--c);line-height:1}.hsc span{color:var(--mu)}
+.promos{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px;margin:8px 0}.pr{display:flex;flex-direction:column;gap:4px;background:var(--pn2);padding:8px;border-radius:10px}.pr canvas{max-width:100%;height:auto;align-self:center}
+#proBtn{white-space:nowrap}`;document.head.appendChild(st)}
+{const ex=$('header .pri[data-act="export"]');const b=document.createElement('button');b.id='proBtn';b.type='button';b.textContent='🚀 โปร';b.title='เครื่องมือโปร: Hook · A/B · ตัดไลฟ์ · เสียงพากย์ · ป้ายราคา · แบรนด์';b.onclick=hubHome;(ex?ex.parentNode:$('header')).insertBefore(b,ex)}
+
 (function tplUI(){
   const nav=$('.mtabs');if(!nav)return;
   const tb=document.createElement('button');tb.setAttribute('role','tab');tb.dataset.tab='tpl';tb.setAttribute('aria-selected','false');tb.innerHTML='<span>🧩</span>เทมเพลต';
