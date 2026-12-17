@@ -4224,6 +4224,56 @@ async function acTikTokSignIn(){if(!olOn())return;try{if(window.__kwProj)await w
 {const st=document.createElement('style');st.textContent='.acg.actt{background:#000!important;color:#fff!important;border-color:#333!important;margin-top:8px}';document.head.appendChild(st)}
 {const _sb=shareBox;shareBox=function(){_sb();if(!olOn())return;const bt=$('#shareBox .btns');if(bt&&!$('#shTT')){const b=document.createElement('button');b.id='shTT';b.className='pri';b.textContent='🎵 โพสต์ไป TikTok';b.onclick=ttOpen;bt.prepend(b)}}}
 
+/* ================= My TikTok videos: stats, what works, and a template from a winning clip ================= */
+let MYV=null;
+function myOpen(){openPro('📊 คลิป TikTok ของฉัน','<div id="myBox"><p class="mu">กำลังโหลด…</p></div>');myRender()}
+addEventListener('message',e=>{if(e.origin===location.origin&&e.data&&e.data.kwTikTok&&$('#myBox')){MYV=null;setTimeout(myRender,400)}});
+async function myRender(){const B=$('#myBox');if(!B)return;if(!olOn()){B.innerHTML='<p>ใช้ได้บนเว็บ fortella.github.io/katwai</p>';return}
+  const askConnect=(why)=>{B.innerHTML=`<p>${why}</p><ul class="mu" style="font-size:13px"><li>คัตไวจะอ่านรายการคลิปสาธารณะของบัญชีคุณ พร้อมยอดวิว ไลก์ คอมเมนต์ แชร์</li><li>ใช้เพื่อวิเคราะห์ว่าคลิปแบบไหนได้ผล และทำเทมเพลตจากคลิปที่ปัง · ไม่โพสต์อะไรแทนคุณ</li></ul><div class="btns"><button id="myCon" class="pri">🎵 เชื่อมบัญชี TikTok</button></div>`;$('#myCon').onclick=ttConnect};
+  if(!MYV){B.innerHTML='<p class="mu">กำลังโหลดคลิปของคุณจาก TikTok…</p>';let list=[],cursor=null;
+    try{for(let pg=0;pg<5;pg++){const r=await ttCall('tiktok-api',{action:'videos',cursor});const d=r.data||{};if(r.error&&r.error.code&&r.error.code!=='ok')throw new Error(r.error.message||r.error.code);list=list.concat(d.videos||[]);if(!d.has_more)break;cursor=d.cursor}}
+    catch(e){if(e.code==='need_scope')return askConnect('ต้องเชื่อมบัญชี TikTok ใหม่อีกครั้ง เพื่ออนุญาตให้อ่านรายการคลิป');if(e.code==='reconnect'||e.status===409)return askConnect('เชื่อมบัญชี TikTok ก่อน เพื่อดูคลิปและสถิติของคุณ');
+      try{const st=await ttCall('tiktok-api',{action:'status'});if(!st.connected)return askConnect('เชื่อมบัญชี TikTok ก่อน เพื่อดูคลิปและสถิติของคุณ')}catch(_){}B.innerHTML=`<p>โหลดคลิปไม่สำเร็จ: ${esc(e.message)}</p>`;return}
+    MYV=list}
+  if(!MYV.length){B.innerHTML='<p>ยังไม่พบคลิปสาธารณะในบัญชีนี้</p><p class="mu" style="font-size:12px">ช่วงทดสอบ (Sandbox) TikTok อาจแสดงเฉพาะบางคลิป</p>';return}
+  const V=MYV.map(v=>({...v,views:v.view_count||0,eng:(v.like_count||0)+(v.comment_count||0)+(v.share_count||0)})).map(v=>({...v,er:v.views?v.eng/v.views:0}));
+  const nf=n=>n>=1e6?(n/1e6).toFixed(1)+'M':n>=1e3?(n/1e3).toFixed(1)+'K':String(n),sum=V.reduce((a,v)=>a+v.views,0),avg=sum/V.length,srt=V.map(v=>v.views).sort((a,b)=>a-b),med=srt[Math.floor(srt.length/2)];
+  const grp=(key,names)=>{const g={};for(const v of V){const k=key(v);if(k==null)continue;(g[k]=g[k]||[]).push(v.views)}return Object.entries(g).filter(([,a])=>a.length>=Math.max(1,Math.min(2,V.length/6))).map(([k,a])=>[names?names[k]||k:k,a.reduce((x,y)=>x+y,0)/a.length,a.length]).sort((a,b)=>b[1]-a[1])};
+  const durB=grp(v=>v.duration==null?null:v.duration<15?'a':v.duration<30?'b':v.duration<60?'c':'d',{a:'สั้นกว่า 15 วิ',b:'15–30 วิ',c:'30–60 วิ',d:'เกิน 1 นาที'});
+  const hourB=grp(v=>{if(!v.create_time)return null;const h=new Date(v.create_time*1000).getHours();return h<6?'e':h<11?'a':h<14?'b':h<18?'c':h<22?'d':'e'},{a:'เช้า 06–11 น.',b:'เที่ยง 11–14 น.',c:'บ่าย 14–18 น.',d:'ค่ำ 18–22 น.',e:'ดึก 22–06 น.'});
+  const dayB=grp(v=>v.create_time?new Date(v.create_time*1000).getDay():null,{0:'อาทิตย์',1:'จันทร์',2:'อังคาร',3:'พุธ',4:'พฤหัสฯ',5:'ศุกร์',6:'เสาร์'});
+  const byV=[...V].sort((a,b)=>b.views-a.views),q=Math.max(1,Math.floor(V.length/4)),top=byV.slice(0,q),bot=byV.slice(-q);
+  const feat=a=>{const t=a.map(v=>((v.video_description||v.title||'').split('\n')[0]));return{num:t.filter(x=>/\d/.test(x)).length/a.length,q:t.filter(x=>/\?|ไหม|มั้ย|ทำไม|ยังไง|อะไร/.test(x)).length/a.length,len:t.reduce((s,x)=>s+x.length,0)/a.length,tags:a.reduce((s,v)=>s+((v.video_description||'').match(/#/g)||[]).length,0)/a.length}};
+  const ft=feat(top),fb=feat(bot),tips=[];
+  if(V.length>=4){if(ft.num-fb.num>.25)tips.push('คลิปที่ปังมักมี<b>ตัวเลข/ราคา</b>ในประโยคแรก เช่น "ลด 50%" หรือ "3 วิธี…"');if(ft.q-fb.q>.25)tips.push('คลิปที่ปังมักเปิดด้วย<b>คำถาม</b> ชวนให้ดูต่อ');
+    if(ft.len<fb.len-10)tips.push(`คำบรรยายของคลิปที่ปังสั้นกว่า (เฉลี่ย ${Math.round(ft.len)} ตัวอักษร) — เขียนประโยคแรกให้กระชับ`);else if(ft.len>fb.len+15)tips.push('คลิปที่ปังมีคำบรรยายยาวและเล่าเรื่องมากกว่า');
+    if(Math.abs(ft.tags-fb.tags)>=1.5)tips.push(ft.tags>fb.tags?`คลิปที่ปังใช้แฮชแท็กมากกว่า (เฉลี่ย ${ft.tags.toFixed(1)} แท็ก)`:'คลิปที่ปังใช้แฮชแท็กน้อยกว่า — ไม่ต้องใส่เยอะ')}
+  if(durB.length>1)tips.push(`ความยาวที่ได้ยอดวิวเฉลี่ยสูงสุด: <b>${durB[0][0]}</b> (${nf(Math.round(durB[0][1]))} วิว/คลิป)`);
+  if(hourB.length>1)tips.push(`ช่วงเวลาโพสต์ที่ดีที่สุดของคุณ: <b>${hourB[0][0]}</b>`+(dayB.length>2?` · วัน<b>${dayB[0][0]}</b>`:''));
+  const erTop=[...V].filter(v=>v.views>=med).sort((a,b)=>b.er-a.er)[0];if(erTop&&erTop.er>0)tips.push(`คลิปที่คนมีส่วนร่วมสูงสุดเทียบกับยอดวิว: "${esc((erTop.video_description||erTop.title||'').slice(0,40))}" (${(erTop.er*100).toFixed(1)}%) — ลองทำเทมเพลตจากคลิปนี้`);
+  const sortBy=($('#mySort')&&$('#mySort').value)||'views',L=[...V].sort(sortBy==='new'?(a,b)=>(b.create_time||0)-(a.create_time||0):sortBy==='er'?(a,b)=>b.er-a.er:(a,b)=>b.views-a.views);
+  B.innerHTML=`<div class="myst"><div><b>${V.length}</b><span>คลิป</span></div><div><b>${nf(sum)}</b><span>วิวรวม</span></div><div><b>${nf(Math.round(avg))}</b><span>วิวเฉลี่ย</span></div><div><b>${nf(med)}</b><span>วิวกลาง</span></div></div>
+  ${tips.length?'<div class="lbl">💡 สิ่งที่ได้ผลในบัญชีคุณ</div><ul>'+tips.map(x=>'<li>'+x+'</li>').join('')+'</ul>':''}
+  <div class="row" style="margin-top:6px"><span>เรียงตาม</span><select id="mySort"><option value="views"${sortBy==='views'?' selected':''}>ยอดวิวสูงสุด</option><option value="er"${sortBy==='er'?' selected':''}>การมีส่วนร่วม (%)</option><option value="new"${sortBy==='new'?' selected':''}>ล่าสุด</option></select></div>
+  <div class="myl">${L.map((v,i)=>`<div class="myv">${v.cover_image_url?`<img src="${esc(v.cover_image_url)}" referrerpolicy="no-referrer" alt="" loading="lazy">`:'<div class="myimg"></div>'}<div class="myi"><div class="myt">${esc(((v.video_description||v.title||'(ไม่มีคำบรรยาย)').split('\n')[0]).slice(0,80))}</div>
+    <div class="mu">👁 ${nf(v.views)} · ❤️ ${nf(v.like_count||0)} · 💬 ${nf(v.comment_count||0)} · ↗ ${nf(v.share_count||0)} · ${(v.er*100).toFixed(1)}%${v.duration?' · '+v.duration+' วิ':''}${v.create_time?' · '+new Date(v.create_time*1000).toLocaleDateString('th-TH',{day:'numeric',month:'short'}):''}</div>
+    <div class="btns"><button data-myt="${esc(v.id)}" class="pri">🎯 ทำเทมเพลตจากคลิปนี้</button>${v.share_url?`<a class="btn" href="${esc(v.share_url)}" target="_blank" rel="noopener">▶ เปิดใน TikTok</a>`:''}<button data-myc="${esc(v.id)}">📋 แคปชัน</button></div></div></div>`).join('')}</div>
+  <p class="mu" style="font-size:12px">ข้อมูลจาก TikTok · <a href="#" id="myRe">โหลดใหม่</a></p>`;
+  $('#mySort').onchange=myRender;$('#myRe').onclick=e=>{e.preventDefault();MYV=null;myRender()};
+  B.onclick=async e=>{const t=e.target.closest('[data-myt]'),c=e.target.closest('[data-myc]');if(c){const v=V.find(x=>x.id===c.dataset.myc);try{await navigator.clipboard.writeText(v.video_description||v.title||'');toast('คัดลอกแคปชันแล้ว')}catch(_){}return}
+    if(t){const v=V.find(x=>x.id===t.dataset.myt);myTpl(v)}}}
+function myTpl(v){const mob=isMob()||/Android|iPhone|iPad/i.test(navigator.userAgent);openPro('🎯 ทำเทมเพลตจากคลิปนี้',`<div style="display:flex;gap:10px;align-items:center">${v.cover_image_url?`<img src="${esc(v.cover_image_url)}" referrerpolicy="no-referrer" style="width:54px;height:72px;object-fit:cover;border-radius:8px" alt="">`:''}<div><b>${esc(((v.video_description||v.title||'').split('\n')[0]).slice(0,60))}</b><div class="mu">👁 ${(v.view_count||0).toLocaleString()} วิว</div></div></div>
+  <ol style="margin:10px 0 10px 18px;padding:0;line-height:1.7"><li>${mob?'เปิดคลิปในแอป TikTok → กด <b>แชร์</b> → <b>บันทึกวิดีโอ</b>':'เปิดคลิปใน TikTok บนเว็บ → กดปุ่ม <b>…</b> หรือคลิกขวาที่วิดีโอ → <b>ดาวน์โหลดวิดีโอ</b>'}</li><li>กลับมาที่นี่ แล้วกด <b>เลือกไฟล์คลิปที่บันทึก</b> คัตไวจะถอดจังหวะตัด ซูม ซับ และความยาวช็อต ออกมาเป็นเทมเพลต</li></ol>
+  <p class="mu" style="font-size:12px">ไฟล์อยู่ในเครื่องคุณ ไม่ถูกอัปโหลด · ใช้คลิปของคุณเอง หรือคลิปที่เจ้าของอนุญาต</p>
+  <div class="btns">${v.share_url?`<a class="btn" href="${esc(v.share_url)}" target="_blank" rel="noopener">▶ 1. เปิดคลิปใน TikTok</a>`:''}<button id="myPick" class="pri">📂 2. เลือกไฟล์คลิปที่บันทึก</button><button id="myBack">← กลับ</button></div>`);
+  try{sessionStorage.setItem('kw-ref-hint',JSON.stringify({name:((v.video_description||v.title||'คลิป TikTok').split('\n')[0]).slice(0,30),views:v.view_count||0}))}catch(_){}
+  $('#myBack').onclick=myOpen;$('#myPick').onclick=()=>{const b=$('#tplRef');closePro();if(b)b.click();else toast('เปิดเมนู 🧩 เทมเพลต แล้วกด "สร้างจากคลิปต้นแบบ"')}}
+{const st=document.createElement('style');st.textContent=`.myst{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:4px 0 10px}.myst div{background:var(--pn2);border-radius:10px;padding:8px;text-align:center}.myst b{display:block;font-size:20px}.myst span{font-size:12px;color:var(--mu)}
+.myl{display:grid;gap:8px;margin-top:8px}.myv{display:flex;gap:10px;background:var(--pn2);border-radius:12px;padding:8px}.myv img,.myimg{width:66px;height:88px;object-fit:cover;border-radius:8px;flex:none;background:#000}.myi{min-width:0;flex:1}.myt{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.myi .mu{font-size:12px;margin:2px 0 6px}.myi .btns{gap:6px;flex-wrap:wrap}.myi .btns>*{min-height:34px;font-size:13px;padding:0 10px}
+a.btn{display:inline-flex;align-items:center;border:1px solid var(--ln);border-radius:10px;padding:0 12px;min-height:40px;color:inherit;text-decoration:none;background:var(--pn2)}
+@media (max-width:560px){.myst{grid-template-columns:repeat(2,1fr)}}`;document.head.appendChild(st)}
+{const _h=hubHome;hubHome=function(){_h();const hb=$('#proB .hub');if(hb&&!hb.querySelector('[data-hub3]')){hb.insertAdjacentHTML('afterbegin','<button data-hub3="my"><b>📊 คลิป TikTok ของฉัน</b><span>ยอดวิว · อะไรได้ผล · ทำเทมเพลตจากคลิปที่ปัง</span></button>');hb.querySelector('[data-hub3]').onclick=myOpen}}}
+
 (function tplUI(){
   const nav=$('.mtabs');if(!nav)return;
   const tb=document.createElement('button');tb.setAttribute('role','tab');tb.dataset.tab='tpl';tb.setAttribute('aria-selected','false');tb.innerHTML='<span>🧩</span>เทมเพลต';
