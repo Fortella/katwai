@@ -4274,6 +4274,46 @@ a.btn{display:inline-flex;align-items:center;border:1px solid var(--ln);border-r
 @media (max-width:560px){.myst{grid-template-columns:repeat(2,1fr)}}`;document.head.appendChild(st)}
 {const _h=hubHome;hubHome=function(){_h();const hb=$('#proB .hub');if(hb&&!hb.querySelector('[data-hub3]')){hb.insertAdjacentHTML('afterbegin','<button data-hub3="my"><b>📊 คลิป TikTok ของฉัน</b><span>ยอดวิว · อะไรได้ผล · ทำเทมเพลตจากคลิปที่ปัง</span></button>');hb.querySelector('[data-hub3]').onclick=myOpen}}}
 
+/* ================= AI video clips (Google Gemini Omni Flash, with the user's own Gemini key) ================= */
+const AIV_PRICE={'360p':.02,'720p':.07,'1080p':.11};
+function aiVidUI(){const sel0=cur(),img0=sel0&&sel&&sel.k==='clip'&&sel0.kind==='image'?M(sel0.mediaId):null;
+  openPro('🎬 AI สร้างคลิป',`<p class="mu" style="margin-top:0">พิมพ์อธิบายฉากที่ต้องการ ได้คลิปวิดีโอพร้อมเสียงประกอบ ยาวประมาณ 3–15 วินาที แล้วใส่ลงไทม์ไลน์ให้ ใช้คีย์ Gemini ของคุณเอง</p>
+  <textarea id="avP" rows="4" placeholder="เช่น ขวดเซรั่มสีชมพูหมุนช้าๆ บนโต๊ะหินอ่อน มีหยดน้ำกระเซ็น แสงสตูดิโอนุ่มๆ กล้องค่อยๆ ซูมเข้า เพลงสดใส ไม่มีคนพูด"></textarea>
+  <div class="btns" style="margin:4px 0 8px"><button id="avFix">✨ ช่วยเขียนพรอมต์ให้ละเอียด (เป็นอังกฤษ)</button></div>
+  <div class="lbl">เริ่มจากรูป (ไม่บังคับ)</div><div class="row"><span>รูปเฟรมแรก</span><span><select id="avImg"><option value="">ไม่ใช้รูป (สร้างจากข้อความ)</option>${MEDIA.filter(m=>m.kind==='image'&&m.url).map(m=>`<option value="${m.id}"${img0&&img0.id===m.id?' selected':''}>${esc(m.name)}</option>`).join('')}<option value="__frame">ภาพที่หัวเล่นตอนนี้</option></select></span></div>
+  <label class="row"><span>สัดส่วน</span><select id="avR"><option value="9:16">9:16 แนวตั้ง</option><option value="16:9">16:9 แนวนอน</option></select></label>
+  <label class="row"><span>คุณภาพ</span><select id="avQ"><option value="360p">360p ร่าง (ถูกสุด)</option><option value="720p" selected>720p</option><option value="1080p">1080p</option></select></label>
+  <label class="row"><span>Gemini API key</span><input id="avK" type="password" autocomplete="off" value="${esc(kget('kw-key-gemini'))}" placeholder="จาก aistudio.google.com (เก็บในเครื่องนี้เท่านั้น)"></label>
+  <details><summary class="mu" style="font-size:12px">ตั้งค่าเพิ่ม</summary><label class="row"><span>โมเดล</span><input id="avMd" value="${esc(kget('kw-gem-vid')||'gemini-omni-1.2-flash')}"></label></details>
+  <p class="mu" id="avCost" style="font-size:12px"></p>
+  <div class="pbar"><i id="avBar"></i></div><p class="mu" id="avSt"></p>
+  <div class="btns"><button id="avGo" class="pri">🎬 สร้างคลิป</button><button data-hub="home">← กลับ</button></div><div id="avOut" style="margin-top:8px"></div>`);
+  const cost=()=>{const q=$('#avQ').value,r=AIV_PRICE[q]||.07;$('#avCost').innerHTML=`ค่าใช้จ่ายโดยประมาณ <b>US$${(r*3).toFixed(2)}–${(r*15).toFixed(2)}</b> ต่อคลิป (ราว ${r.toFixed(2)} ดอลลาร์/วินาที ที่ ${q} ตามราคา Google ตอนนี้) คิดกับบัญชี Google ของคุณ · ไม่มีโควตาฟรี · คลิปที่ถูกระบบความปลอดภัยบล็อกไม่คิดเงิน`};
+  $('#avQ').onchange=cost;cost();
+  $('#avFix').onclick=async()=>{const key=$('#avK').value.trim(),p=$('#avP').value.trim(),st=$('#avSt');if(!key||!p){st.textContent='ใส่คีย์และคำอธิบายก่อน';return}kset('kw-key-gemini',key);$('#avFix').disabled=true;st.textContent='กำลังเขียนพรอมต์…';
+    try{const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify({contents:[{parts:[{text:'Rewrite this idea as one detailed English prompt for an AI video generator making a short vertical social-media clip (3-15 s). Describe subject, action, setting, camera movement, lighting, mood and audio (music / sound effects; say "no dialogue" unless the idea asks for speech). Keep any product names and on-screen Thai text exactly as given. Reply with the prompt only, no preamble.\n\nIdea: '+p}]}]})});
+      if(!r.ok)throw new Error(r.status+' '+(await r.text()).slice(0,120));const j=await r.json();const t=((((j.candidates||[])[0]||{}).content||{}).parts||[]).map(x=>x.text||'').join('').trim();if(t){$('#avP').value=t;st.textContent='เขียนพรอมต์ใหม่แล้ว แก้ต่อได้'}}
+    catch(e){st.textContent='เขียนพรอมต์ไม่สำเร็จ: '+String(e.message||e).slice(0,140)}finally{$('#avFix').disabled=false}};
+  $('#avGo').onclick=aiVidGo}
+async function aiVidFrame(){const cv=document.querySelector('#stage canvas');if(!cv)return null;const b=await new Promise(r=>cv.toBlob(r,'image/jpeg',.92));return b}
+const b64of=b=>new Promise((r,j)=>{const fr=new FileReader();fr.onload=()=>r(String(fr.result).split(',')[1]);fr.onerror=j;fr.readAsDataURL(b)});
+async function aiVidGo(){const key=$('#avK').value.trim(),p=$('#avP').value.trim(),md=$('#avMd').value.trim()||'gemini-omni-1.2-flash',st=$('#avSt'),bar=$('#avBar');if(!key||!p){st.textContent='ใส่คีย์และคำอธิบายก่อน';return}kset('kw-key-gemini',key);kset('kw-gem-vid',md);
+  $('#avGo').disabled=true;let tick=null;
+  try{let input=p;const iv=$('#avImg').value;if(iv){const blob=iv==='__frame'?await aiVidFrame():await (await fetch(M(iv).url)).blob();if(blob){input=[{type:'image',data:await b64of(blob),mime_type:blob.type||'image/jpeg'},{type:'text',text:p}]}}
+    const t0=Date.now();st.textContent='กำลังสร้างคลิป… ปกติ 30 วินาที – 3 นาที อย่าปิดหน้านี้';tick=setInterval(()=>{const s=(Date.now()-t0)/1000;bar.style.width=Math.min(95,s/1.5)+'%';st.textContent=`กำลังสร้างคลิป… ${Math.round(s)} วินาที (ปกติไม่เกิน 3 นาที) อย่าปิดหน้านี้`},500);
+    const body={model:md,input,response_format:{type:'video',aspect_ratio:$('#avR').value,resolution:$('#avQ').value},background:false,store:false,stream:false};if(Array.isArray(input))body.generation_config={video_config:{task:'image_to_video'}};
+    const r=await fetch('https://generativelanguage.googleapis.com/v1beta/interactions',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify(body)});
+    const txt=await r.text();let j={};try{j=JSON.parse(txt)}catch(_){}if(!r.ok)throw new Error((j.error&&j.error.message)||(r.status+' '+txt.slice(0,160)));
+    let vid=null;for(const s of j.steps||[])for(const c of s.content||[])if(c.type==='video'&&(c.data||c.uri))vid=c;if(!vid&&j.output_video)vid=j.output_video;
+    if(!vid)throw new Error(j.status&&j.status!=='completed'?'สถานะ: '+j.status:'ไม่ได้คลิปกลับมา (อาจถูกระบบความปลอดภัยบล็อก ลองเปลี่ยนคำอธิบาย)');
+    let blob;if(vid.data){const bin=atob(vid.data),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);blob=new Blob([u],{type:vid.mime_type||'video/mp4'})}
+    else{const id=(vid.uri.match(/files\/([^/:?]+)/)||[])[1];for(let k=0;k<60&&id;k++){const f=await (await fetch('https://generativelanguage.googleapis.com/v1beta/files/'+id,{headers:{'x-goog-api-key':key}})).json();if(f.state==='ACTIVE')break;if(f.state==='FAILED')throw new Error('ไฟล์คลิปเสีย');await new Promise(r=>setTimeout(r,3000))}
+      const d=await fetch(id?'https://generativelanguage.googleapis.com/v1beta/files/'+id+':download?alt=media':vid.uri,{headers:{'x-goog-api-key':key}});if(!d.ok)throw new Error('ดาวน์โหลดคลิปไม่สำเร็จ '+d.status);blob=await d.blob()}
+    clearInterval(tick);bar.style.width='100%';const p0=snap();const m=await proAddMedia(blob,'AI '+p.replace(/\s+/g,' ').slice(0,18)+'.mp4');const c=newClip(m);S.clips.push(c);sel={k:'clip',id:c.id};commit(p0);after();
+    st.textContent=`ได้คลิปแล้ว ${fmt(m.dur||0)} ✓ ใส่ต่อท้ายไทม์ไลน์ให้แล้ว (มีลายน้ำดิจิทัล SynthID ตามนโยบาย Google)`;const v=document.createElement('video');v.src=m.url;v.controls=true;v.playsInline=true;v.style.cssText='width:100%;max-height:40vh;border-radius:10px;background:#000';$('#avOut').prepend(v)}
+  catch(e){clearInterval(tick);bar.style.width='0';st.textContent='สร้างไม่สำเร็จ: '+String(e.message||e).slice(0,220)}finally{$('#avGo').disabled=false}}
+{const _h=hubHome;hubHome=function(){_h();const hb=$('#proB .hub');if(hb&&!hb.querySelector('[data-hub4]')){const ref=hb.querySelector('[data-hub2=img]');const b=document.createElement('button');b.dataset.hub4='vid';b.innerHTML='<b>🎬 AI สร้างคลิป</b><span>พิมพ์อธิบาย หรือใช้รูป ได้คลิปวิดีโอพร้อมเสียง (คีย์ Gemini ของคุณ)</span>';b.onclick=aiVidUI;ref?ref.before(b):hb.appendChild(b)}}}
+
 (function tplUI(){
   const nav=$('.mtabs');if(!nav)return;
   const tb=document.createElement('button');tb.setAttribute('role','tab');tb.dataset.tab='tpl';tb.setAttribute('aria-selected','false');tb.innerHTML='<span>🧩</span>เทมเพลต';
