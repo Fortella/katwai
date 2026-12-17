@@ -4422,6 +4422,7 @@ function proWait(from){kwTrack('pro:view'+(from?':'+from:''));const en=LANG==='e
 .pwDone{padding:12px;border-radius:12px;background:rgba(60,200,120,.14);border:1px solid rgba(60,200,120,.45)}.pw input#pwContact{width:100%;box-sizing:border-box}
 .pbadge{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:6px;background:var(--yl);color:#1a1200;font-size:10px;font-weight:800;vertical-align:middle}
 .pwBan{display:flex;gap:8px;align-items:center;justify-content:space-between;margin:0 0 10px;padding:8px 10px;border-radius:10px;background:rgba(255,196,0,.12);border:1px solid rgba(255,196,0,.4);font-size:13px}.pwBan button{white-space:nowrap;min-height:32px}
+@media(min-width:761px) and (max-width:1480px){header{gap:6px!important}header #ratio,header #qual{width:auto;max-width:112px}header #fbBtn,header #proWBtn{padding-left:9px;padding-right:9px}header #asv{max-width:30px;min-width:30px;overflow:hidden;padding:0 0 0 7px;text-overflow:clip;justify-content:flex-start}header .logo{font-size:0;gap:0}header .logo i{margin:0}}
 @media(max-width:760px){.pwR{grid-template-columns:1fr}}`;document.head.appendChild(st);
   if(!olOn())return;
   const hd=$('header'),b=document.createElement('button');b.id='proWBtn';b.type='button';b.textContent='⭐ Pro';b.title='คัตไว Pro';b.onclick=()=>proWait('header');
