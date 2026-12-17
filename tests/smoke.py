@@ -100,6 +100,17 @@ with sync_playwright() as p:
     fb = [x for x in ev if x.get('kind') == 'feedback']
     check('feedback is sent', bool(fb) and fb[0]['msg'] == 'ทดสอบส่งความเห็น')
     check('feedback attaches recent errors', bool(fb) and len(fb[0]['data'].get('errors', [])) >= 1)
+    # Pro waitlist
+    pg.evaluate('closePro()'); pg.click('#proWBtn'); pg.wait_for_timeout(200)
+    check('Pro page opens from header', pg.is_visible('#pwGo'))
+    pg.click('.pwF input[value=ab]'); pg.click('[name=pwPlan][value=y]'); pg.click('[name=pwUse][value=sell]'); pg.click('#pwGo'); pg.wait_for_timeout(600)
+    pr = [x for x in ev if x.get('kind') == 'pro']
+    check('Pro reservation is sent', bool(pr) and pr[0]['msg'] == 'y' and pr[0]['data']['features'] == ['ab'], pr[:1])
+    check('Pro page shows reserved state', pg.is_visible('.pwDone'))
+    pg.evaluate('closePro()'); hub_tools(pg)
+    check('Pro tools carry a PRO badge', pg.eval_on_selector_all('#proB .pbadge', 'x=>x.length') >= 4)
+    check('hub shows Pro trial banner', pg.is_visible('#pwBanGo'))
+    pg.evaluate('closePro()')
     # usage counts on leaving the page
     pg.evaluate("document.dispatchEvent(new Event('visibilitychange'));Object.defineProperty(document,'visibilityState',{value:'hidden',configurable:true});document.dispatchEvent(new Event('visibilitychange'))"); pg.wait_for_timeout(500)
     us = [x for x in ev if x.get('kind') == 'usage']
@@ -122,6 +133,9 @@ with sync_playwright() as p:
     body = pg.inner_text('#proB')
     thai = [l for l in body.split('\n') if any('\u0e00' <= c <= '\u0e7f' for c in l)]
     check('AI video panel is fully English', not thai, thai[:3])
+    pg.evaluate('closePro()'); pg.click('#proWBtn'); pg.wait_for_timeout(200)
+    body = pg.inner_text('#proB'); thai = [l for l in body.split('\n') if any('\u0e00' <= c <= '\u0e7f' for c in l)]
+    check('Pro page is fully English', not thai, thai[:3])
     pg.evaluate('closePro()'); pg.click('#fbBtn'); pg.wait_for_timeout(200)
     body = pg.inner_text('#proB'); thai = [l for l in body.split('\n') if any('\u0e00' <= c <= '\u0e7f' for c in l)]
     check('feedback dialog is fully English', not thai, thai[:3])
