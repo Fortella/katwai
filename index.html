@@ -4169,6 +4169,56 @@ addEventListener('resize',()=>{if(!isMob())mobClose();const nv=$('#mNav');if(nv)
   hb.querySelector('[data-hub2=img]').onclick=aiImgUI;hb.querySelector('[data-hub2=cam]').onclick=()=>{closePro();camOpen()};hb.querySelector('[data-hub2=tour]').onclick=()=>{closePro();tour(0)}}}}
 {const _t=ttsUI;ttsUI=function(){_t();ttsProvUI()}}
 
+/* ================= Post to TikTok (Login Kit + Content Posting API through our Supabase functions) ================= */
+const TTF=()=>ONLINE_CFG.url+'/functions/v1/';
+async function ttCall(fn,body){const tk=await olAuth();const r=await fetch(TTF()+fn,{method:'POST',headers:{Authorization:'Bearer '+tk,apikey:ONLINE_CFG.key,'Content-Type':'application/json'},body:JSON.stringify(body||{})});const j=await r.json().catch(()=>({}));if(!r.ok&&!j.data)throw Object.assign(new Error(j.message||j.error||('HTTP '+r.status)),{code:j.error,status:r.status});return j}
+/* the TikTok consent page opens in a small window so the exported video in this tab is kept */
+if(/[#&]tiktok=/.test(location.hash)&&window.opener){try{window.opener.postMessage({kwTikTok:location.hash.replace(/^#/,'')},location.origin)}catch(_){}setTimeout(()=>window.close(),300)}
+else if(/[#&]tiktok=/.test(location.hash)){const h=location.hash;history.replaceState(null,'',location.pathname+location.search);setTimeout(()=>toast(/connected/.test(h)?'เชื่อมบัญชี TikTok แล้ว':'เชื่อม TikTok ไม่สำเร็จ'),800)}
+addEventListener('message',e=>{if(e.origin!==location.origin||!e.data||!e.data.kwTikTok)return;const ok=/connected/.test(e.data.kwTikTok);toast(ok?'✅ เชื่อมบัญชี TikTok แล้ว':/cancel/.test(e.data.kwTikTok)?'ยกเลิกการเชื่อม TikTok':'เชื่อม TikTok ไม่สำเร็จ ลองใหม่อีกครั้ง');if($('#ttBox'))ttRender()});
+async function ttConnect(){const w=window.open('about:blank','kwtt','width=520,height=760');try{const j=await ttCall('tiktok-auth',{return:location.origin+location.pathname});if(w)w.location.href=j.url;else location.href=j.url}catch(e){if(w)w.close();toast('เชื่อม TikTok ไม่ได้: '+e.message)}}
+function ttOpen(){openPro('🎵 โพสต์ไป TikTok','<div id="ttBox"><p class="mu">กำลังตรวจการเชื่อมบัญชี…</p></div>');ttRender()}
+async function ttRender(){const B=$('#ttBox');if(!B)return;B.innerHTML='<p class="mu">กำลังโหลด…</p>';let st;
+  try{st=await ttCall('tiktok-api',{action:'status'})}catch(e){B.innerHTML=`<p>เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ (${esc(e.message)})</p>`;return}
+  if(!st.connected){B.innerHTML=`<p>เชื่อมบัญชี TikTok ครั้งเดียว แล้วโพสต์คลิปจากคัตไวได้เลย</p><ul class="mu" style="font-size:13px"><li>คัตไวขอสิทธิ์: ดูชื่อ/รูปโปรไฟล์ และอัปโหลด/โพสต์วิดีโอที่คุณเลือก</li><li>โพสต์เฉพาะตอนคุณกด "โพสต์" เท่านั้น · ยกเลิกการเชื่อมได้ทุกเมื่อ</li></ul><div class="btns"><button id="ttCon" class="pri">🎵 เชื่อมบัญชี TikTok</button></div><p class="mu" style="font-size:12px">อ่าน <a href="terms.html" target="_blank">ข้อตกลงการใช้งาน</a> และ <a href="privacy.html" target="_blank">นโยบายความเป็นส่วนตัว</a></p>`;$('#ttCon').onclick=ttConnect;return}
+  let ci;try{ci=await ttCall('tiktok-api',{action:'creator'})}catch(e){if(e.code==='reconnect'){B.innerHTML='<p>การเชื่อม TikTok หมดอายุ</p><div class="btns"><button id="ttCon" class="pri">เชื่อมใหม่</button></div>';$('#ttCon').onclick=ttConnect;return}B.innerHTML=`<p>โหลดข้อมูลบัญชีไม่ได้: ${esc(e.message)}</p>`;return}
+  const d=ci.data||{},err=ci.error&&ci.error.code&&ci.error.code!=='ok'?ci.error:null;
+  if(err){B.innerHTML=`<p>TikTok ไม่อนุญาตให้โพสต์ตอนนี้: ${esc(err.message||err.code)}</p><p class="mu" style="font-size:12px">${err.code==='spam_risk_too_many_posts'?'บัญชีนี้โพสต์ครบจำนวนต่อวันแล้ว ลองพรุ่งนี้':'ลองโพสต์จากแอป TikTok โดยตรง หรือเชื่อมบัญชีใหม่'}</p><div class="btns"><button id="ttDis">ยกเลิกการเชื่อม</button></div>`;$('#ttDis').onclick=ttDisconnect;return}
+  const dur=total(),maxd=d.max_video_post_duration_sec||600,tooLong=dur>maxd+.5,opts=d.privacy_level_options||['SELF_ONLY'];
+  const PN={PUBLIC_TO_EVERYONE:'ทุกคน (สาธารณะ)',MUTUAL_FOLLOW_FRIENDS:'เพื่อน (ติดตามกันและกัน)',FOLLOWER_OF_CREATOR:'ผู้ติดตาม',SELF_ONLY:'เฉพาะฉัน (ส่วนตัว)'};
+  const cap=($('#shTxt')&&$('#shTxt').value)||capGen();
+  B.innerHTML=`<div style="display:flex;gap:10px;align-items:center;margin-bottom:8px">${d.creator_avatar_url?`<img src="${esc(d.creator_avatar_url)}" style="width:44px;height:44px;border-radius:50%" alt="">`:''}<div><b>${esc(d.creator_nickname||st.display_name||'บัญชี TikTok')}</b><div class="mu" style="font-size:12px">${d.creator_username?'@'+esc(d.creator_username):''} · <a href="#" id="ttDis">ยกเลิกการเชื่อม</a></div></div></div>
+  ${tooLong?`<p style="color:#ff8fa0">คลิปยาว ${fmt(dur)} เกินที่บัญชีนี้โพสต์ได้ (${fmt(maxd)}) — ตัดให้สั้นลงก่อน</p>`:''}
+  <label class="row"><span>วิธีส่ง</span><select id="ttMode"><option value="direct">โพสต์ลงโปรไฟล์เลย</option><option value="draft">ส่งเป็นฉบับร่างเข้าแอป TikTok (ไปแก้/ใส่เพลงต่อในแอป)</option></select></label>
+  <div id="ttDirect"><div class="lbl">แคปชัน</div><textarea id="ttCap" rows="4" maxlength="2200" style="width:100%">${esc(cap)}</textarea>
+  <label class="row"><span>ใครดูได้</span><select id="ttPriv"><option value="">— เลือก —</option>${opts.map(o=>`<option value="${esc(o)}">${PN[o]||esc(o)}</option>`).join('')}</select></label>
+  <div class="lbl">อนุญาตให้ผู้ชม</div><label class="ck"><input type="checkbox" id="ttCm"${d.comment_disabled?' disabled':''}>แสดงความคิดเห็น${d.comment_disabled?' (ปิดไว้ในการตั้งค่า TikTok)':''}</label><label class="ck"><input type="checkbox" id="ttDu"${d.duet_disabled?' disabled':''}>Duet${d.duet_disabled?' (ปิดไว้)':''}</label><label class="ck"><input type="checkbox" id="ttSt"${d.stitch_disabled?' disabled':''}>Stitch${d.stitch_disabled?' (ปิดไว้)':''}</label>
+  <div class="lbl">เปิดเผยเนื้อหาเชิงพาณิชย์</div><label class="ck"><input type="checkbox" id="ttCc">คลิปนี้โปรโมตสินค้า/แบรนด์</label><div id="ttCcBox" hidden style="padding-left:22px"><label class="ck"><input type="checkbox" id="ttOwn">แบรนด์ของฉันเอง (ขึ้นป้าย "Promotional content")</label><label class="ck"><input type="checkbox" id="ttBr">ได้รับค่าตอบแทนจากแบรนด์อื่น (ขึ้นป้าย "Paid partnership")</label></div>
+  <label class="ck"><input type="checkbox" id="ttAi">คลิปนี้สร้างด้วย AI (ติดป้าย AI-generated)</label></div>
+  <p class="mu" id="ttCons" style="font-size:12px">เมื่อกดโพสต์ ถือว่ายอมรับ <a href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en" target="_blank">Music Usage Confirmation</a> ของ TikTok</p>
+  <div class="pbar"><i id="ttBar"></i></div><p class="mu" id="ttMsg"></p><div class="btns"><button id="ttGo" class="pri"${tooLong||!outBlob?' disabled':''}>🎵 โพสต์ไป TikTok</button></div>${outBlob?'':'<p class="mu">ส่งออกวิดีโอก่อน แล้วกดโพสต์จากหน้าวิดีโอพร้อมแล้ว</p>'}`;
+  $('#ttDis').onclick=e=>{e.preventDefault();ttDisconnect()};
+  const upd=()=>{const dr=$('#ttMode').value==='draft';$('#ttDirect').hidden=dr;$('#ttCcBox').hidden=!$('#ttCc').checked;const cc=$('#ttCc').checked,br=$('#ttBr').checked;
+    const pv=$('#ttPriv');[...pv.options].forEach(o=>{if(o.value==='SELF_ONLY')o.disabled=br});if(br&&pv.value==='SELF_ONLY')pv.value='';
+    $('#ttCons').innerHTML=dr?'ระบบจะส่งคลิปเข้ากล่องข้อความในแอป TikTok ให้คุณกดโพสต์เอง':`เมื่อกดโพสต์ ถือว่ายอมรับ ${br?'<a href="https://www.tiktok.com/legal/page/global/bc-policy/en" target="_blank">Branded Content Policy</a> และ ':''}<a href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en" target="_blank">Music Usage Confirmation</a> ของ TikTok`;
+    $('#ttGo').disabled=tooLong||!outBlob||(!dr&&(!pv.value||(cc&&!$('#ttOwn').checked&&!br)))};
+  B.onchange=upd;B.oninput=upd;upd();$('#ttGo').onclick=()=>ttPost()}
+async function ttDisconnect(){try{await ttCall('tiktok-api',{action:'disconnect'});toast('ยกเลิกการเชื่อม TikTok แล้ว')}catch(e){toast('ยกเลิกไม่สำเร็จ: '+e.message)}ttRender()}
+async function ttPost(){if(!outBlob)return;const msg=t=>$('#ttMsg').textContent=t,bar=p=>$('#ttBar').style.width=Math.round(p*100)+'%';const dr=$('#ttMode').value==='draft';$('#ttGo').disabled=true;
+  try{msg('กำลังเตรียมโพสต์…');bar(.03);const body={action:'init',mode:dr?'draft':'direct',size:outBlob.size};
+    if(!dr)body.post={title:$('#ttCap').value,privacy_level:$('#ttPriv').value,disable_comment:!$('#ttCm').checked,disable_duet:!$('#ttDu').checked,disable_stitch:!$('#ttSt').checked,brand_organic_toggle:$('#ttCc').checked&&$('#ttOwn').checked,brand_content_toggle:$('#ttCc').checked&&$('#ttBr').checked,is_aigc:$('#ttAi').checked};
+    const j=await ttCall('tiktok-api',body);if(!j.publish_id)throw new Error((j.error&&(j.error.message||j.error.code))||'เริ่มโพสต์ไม่ได้');
+    const tk=await olAuth();for(let i=0;i<j.chunks;i++){const s=i*j.chunk_size,e=i===j.chunks-1?outBlob.size:s+j.chunk_size;msg(`กำลังอัปโหลด ${Math.round(s/outBlob.size*100)}%`);
+      const r=await fetch(TTF()+'tiktok-upload',{method:'PUT',headers:{Authorization:'Bearer '+tk,apikey:ONLINE_CFG.key,'x-publish-id':j.publish_id,'x-chunk-index':String(i),'Content-Type':outBlob.type||'video/mp4'},body:outBlob.slice(s,e)});
+      if(!r.ok){const x=await r.json().catch(()=>({}));throw new Error('อัปโหลดไม่สำเร็จ ('+(x.status||r.status)+')')}bar(.05+.75*(e/outBlob.size))}
+    msg('อัปโหลดเสร็จ TikTok กำลังประมวลผลคลิป…');for(let k=0;k<40;k++){await new Promise(r=>setTimeout(r,3000));const c=await ttCall('tiktok-api',{action:'check',publish_id:j.publish_id}).catch(()=>null);const s=c&&c.data&&c.data.status;
+      bar(Math.min(.98,.8+k*.01));if(s==='PUBLISH_COMPLETE'){bar(1);msg('✅ โพสต์แล้ว! คลิปอาจใช้เวลาสักครู่กว่าจะขึ้นในโปรไฟล์');toast('🎵 โพสต์ไป TikTok แล้ว');return}
+      if(s==='SEND_TO_USER_INBOX'){bar(1);msg('✅ ส่งเข้าแอป TikTok แล้ว เปิดแอป TikTok → กล่องข้อความ/การแจ้งเตือน เพื่อโพสต์ต่อ');return}
+      if(s==='FAILED')throw new Error('TikTok ประมวลผลไม่สำเร็จ ('+((c.data&&c.data.fail_reason)||'ไม่ทราบสาเหตุ')+')')}
+    msg('ส่งคลิปแล้ว TikTok ยังประมวลผลอยู่ ตรวจในแอป TikTok อีกครั้งภายหลัง')}
+  catch(e){msg('โพสต์ไม่สำเร็จ: '+e.message);$('#ttGo').disabled=false}}
+{const _sb=shareBox;shareBox=function(){_sb();if(!olOn())return;const bt=$('#shareBox .btns');if(bt&&!$('#shTT')){const b=document.createElement('button');b.id='shTT';b.className='pri';b.textContent='🎵 โพสต์ไป TikTok';b.onclick=ttOpen;bt.prepend(b)}}}
+
 (function tplUI(){
   const nav=$('.mtabs');if(!nav)return;
   const tb=document.createElement('button');tb.setAttribute('role','tab');tb.dataset.tab='tpl';tb.setAttribute('aria-selected','false');tb.innerHTML='<span>🧩</span>เทมเพลต';
