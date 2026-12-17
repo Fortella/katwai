@@ -4173,7 +4173,17 @@ addEventListener('resize',()=>{if(!isMob())mobClose();const nv=$('#mNav');if(nv)
 
 /* ================= Post to TikTok (Login Kit + Content Posting API through our Supabase functions) ================= */
 const TTF=()=>ONLINE_CFG.url+'/functions/v1/';
-async function ttCall(fn,body){const tk=await olAuth();const r=await fetch(TTF()+fn,{method:'POST',headers:{Authorization:'Bearer '+tk,apikey:ONLINE_CFG.key,'Content-Type':'application/json'},body:JSON.stringify(body||{})});const j=await r.json().catch(()=>({}));if(!r.ok&&!j.data)throw Object.assign(new Error(j.message||j.error||('HTTP '+r.status)),{code:j.error,status:r.status});return j}
+function ttErrMsg(c,m){const en=LANG==='en';const M={
+unaudited_client_can_only_post_to_private_accounts:en?'KatWai is still waiting for TikTok\'s review, so for now TikTok only allows posting to a private account. In the TikTok app: Profile → ☰ → Settings and privacy → Privacy → turn on "Private account", then try again. Or choose "Send as a draft".':'แอปคัตไวยังรอ TikTok ตรวจอยู่ ช่วงนี้ TikTok ให้โพสต์ได้เฉพาะบัญชีที่ตั้งเป็น "บัญชีส่วนตัว" เท่านั้น เปิดแอป TikTok → โปรไฟล์ → ☰ → การตั้งค่าและความเป็นส่วนตัว → ความเป็นส่วนตัว → เปิด "บัญชีส่วนตัว" แล้วกดโพสต์อีกครั้ง หรือเลือกวิธีส่งเป็น "ฉบับร่าง"',
+spam_risk_too_many_posts:en?'This account has posted too much today — try again tomorrow':'บัญชีนี้โพสต์ถี่เกินไปวันนี้ ลองใหม่พรุ่งนี้',
+spam_risk_too_many_pending_share:en?'Too many clips are waiting in your TikTok inbox — post or delete them in the app first':'มีคลิปค้างในกล่องข้อความ TikTok มากเกินไป เข้าแอป TikTok ไปโพสต์หรือลบก่อน',
+spam_risk_user_banned_from_posting:en?'TikTok has blocked this account from posting for now':'TikTok ระงับการโพสต์ของบัญชีนี้ชั่วคราว',
+privacy_level_option_mismatch:en?'That "Who can watch" option isn\'t available for this account — pick another':'บัญชีนี้เลือก "ใครดูได้" แบบนี้ไม่ได้ ลองเลือกแบบอื่น',
+access_token_invalid:en?'TikTok connection expired — press Disconnect and connect again':'การเชื่อม TikTok หมดอายุ กด "ยกเลิกการเชื่อม" แล้วเชื่อมใหม่',
+scope_not_authorized:en?'KatWai doesn\'t have posting permission — disconnect and connect TikTok again':'คัตไวยังไม่ได้สิทธิ์โพสต์ กด "ยกเลิกการเชื่อม" แล้วเชื่อม TikTok ใหม่',
+rate_limit_exceeded:en?'Too many requests — wait a minute and try again':'ส่งคำขอถี่เกินไป รอสักนาทีแล้วลองใหม่'};
+return M[c]||((en?'TikTok said: ':'TikTok แจ้งว่า: ')+c+(m?' — '+String(m).slice(0,120):''))}
+async function ttCall(fn,body){const tk=await olAuth();const r=await fetch(TTF()+fn,{method:'POST',headers:{Authorization:'Bearer '+tk,apikey:ONLINE_CFG.key,'Content-Type':'application/json'},body:JSON.stringify(body||{})});const j=await r.json().catch(()=>({}));const er=j.error&&typeof j.error==='object'&&j.error.code&&j.error.code!=='ok'?j.error:null;if(er)throw Object.assign(new Error(ttErrMsg(er.code,er.message)),{code:er.code,status:r.status});if(!r.ok&&!j.data)throw Object.assign(new Error(j.message||j.error||('HTTP '+r.status)),{code:j.error,status:r.status});return j}
 /* the TikTok consent page opens in a small window so the exported video in this tab is kept */
 if(/[#&]tiktok=/.test(location.hash)&&window.opener){try{window.opener.postMessage({kwTikTok:location.hash.replace(/^#/,'')},location.origin)}catch(_){}setTimeout(()=>window.close(),300)}
 else if(/[#&]tiktok=/.test(location.hash)){const h=location.hash;history.replaceState(null,'',location.pathname+location.search);setTimeout(()=>toast(/connected/.test(h)?'เชื่อมบัญชี TikTok แล้ว':/linked/.test(h)?'✅ ผูกบัญชี TikTok กับบัญชีคัตไวนี้แล้ว ครั้งหน้าเข้าสู่ระบบด้วย TikTok ได้เลย':/cancel/.test(h)?'ยกเลิกการเข้าสู่ระบบด้วย TikTok':'เข้าสู่ระบบด้วย TikTok ไม่สำเร็จ ลองใหม่อีกครั้ง'+((h.match(/why=([^&]+)/)||[])[1]?' (รหัส: '+decodeURIComponent(h.match(/why=([^&]+)/)[1])+')':'')),900)}
@@ -4218,7 +4228,7 @@ async function ttPost(){if(!outBlob)return;const msg=t=>$('#ttMsg').textContent=
       if(s==='SEND_TO_USER_INBOX'){bar(1);msg('✅ ส่งเข้าแอป TikTok แล้ว เปิดแอป TikTok → กล่องข้อความ/การแจ้งเตือน เพื่อโพสต์ต่อ');return}
       if(s==='FAILED')throw new Error('TikTok ประมวลผลไม่สำเร็จ ('+((c.data&&c.data.fail_reason)||'ไม่ทราบสาเหตุ')+')')}
     msg('ส่งคลิปแล้ว TikTok ยังประมวลผลอยู่ ตรวจในแอป TikTok อีกครั้งภายหลัง')}
-  catch(e){msg('โพสต์ไม่สำเร็จ: '+e.message);$('#ttGo').disabled=false}}
+  catch(e){msg('โพสต์ไม่สำเร็จ: '+((e&&e.message)||(e&&e.code)||String(e)));try{teleErr('tiktok',(e&&e.code)||(e&&e.message)||'post failed')}catch(_){}$('#ttGo').disabled=false}}
 
 async function acTikTokSignIn(){if(!olOn())return;try{if(window.__kwProj)await window.__kwProj.save(true)}catch(_){}toast(olT('กำลังไปหน้าล็อกอิน TikTok…','Opening TikTok sign-in…'));
   try{const j=await ttCall('tiktok-auth',{mode:'login',return:location.origin+location.pathname});location.href=j.url}catch(e){toast(olT('เปิดหน้าล็อกอิน TikTok ไม่ได้: ','Could not open TikTok sign-in: ')+e.message)}}
@@ -4348,7 +4358,7 @@ function teleFlush(keep){const c=TELE.cnt;if(!Object.keys(c).length)return;TELE.
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')teleFlush(true)});
   setInterval(()=>teleFlush(false),10*60*1000);
   kwTrack(matchMedia('(max-width:760px)').matches?'open:mobile':'open:desktop');
-  window.__kwToast=m=>toast(m);
+  window.__kwToast=m=>toast(m);window.__kwSetOut=b=>{outBlob=b};
   if(!olOn())return;
   const hd=$('header'),b=document.createElement('button');b.id='fbBtn';b.type='button';b.textContent='💬';b.title='แจ้งปัญหา / ขอฟีเจอร์';b.setAttribute('aria-label',b.title);b.onclick=()=>fbOpen();
   const lb=$('#langBtn');if(lb)lb.before(b);else{const ex=hd.querySelector('.pri');ex?ex.before(b):hd.append(b)}})();
