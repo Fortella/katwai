@@ -1,0 +1,19 @@
+name: Keep Supabase awake
+# Free Supabase projects pause after a week without database activity.
+# This runs one tiny read query every 3 days so login, community templates and TikTok keep working.
+on:
+  schedule:
+    - cron: '17 3 */3 * *'
+  workflow_dispatch:
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Query the database
+        run: |
+          code=$(curl -s -o out.txt -w '%{http_code}' -X POST \
+            'https://dztmxoiavkmdsuvkqvue.supabase.co/rest/v1/rpc/kw_ping' \
+            -H 'apikey: sb_publishable_M_aFbHWSwVnDa3cKa7iphQ_i8k8gwG5' \
+            -H 'Content-Type: application/json' -d '{}')
+          echo "HTTP $code — templates: $(cat out.txt)"
+          test "$code" = 200
