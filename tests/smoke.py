@@ -141,6 +141,47 @@ with sync_playwright() as p:
     check('feedback dialog is fully English', not thai, thai[:3])
     ctx.close()
 
+    print('Billing (mocked Stripe backend)')
+    def billing(state):
+        ev = []; ctx, pg, errs = new_page(b, ev)
+        calls = []
+        def pbr(route):
+            r = route.request
+            if r.method == 'OPTIONS': return route.fulfill(status=200, headers=H)
+            body = json.loads(r.post_data or '{}'); calls.append(body)
+            return route.fulfill(status=200, headers=H, body=json.dumps(state))
+        pg.route('**/functions/v1/pro-billing', pbr)
+        cfgv = {'payments_open': state.get('configured'), 'test_mode': state.get('test'), 'enforce': state.get('enforce'), 'trial_days': 7, 'price_month': 49, 'price_year': 490}
+        pg.route('**/rest/v1/app_config*', lambda route: route.fulfill(status=200, headers=H, body=json.dumps([{'value': cfgv}])) if route.request.method != 'OPTIONS' else route.fulfill(status=200, headers=H))
+        return ctx, pg, errs, calls
+    base = {'configured': True, 'test': True, 'enforce': False, 'trial_days': 7, 'price_month': 49, 'price_year': 490, 'pro': False}
+    ctx, pg, errs, calls = billing(base)
+    pg.goto(WEB); pg.wait_for_timeout(2500); pg.click('#proWBtn'); pg.wait_for_timeout(500)
+    check('Pro page shows the three plans when payments are on', pg.eval_on_selector_all('.pbBuy [data-plan]', 'x=>x.length') == 3)
+    check('test-mode banner is shown', pg.is_visible('.pbTest'))
+    check('signed-out users are asked to sign in', pg.is_visible('.pbNote'))
+    pg.click('.pbBuy [data-plan=card_month]'); pg.wait_for_timeout(500)
+    check('buying while signed out opens the sign-in panel', pg.is_visible('#acct') and not any(c.get('action') == 'checkout' for c in calls))
+    check('no script errors on the billing page', not errs, errs[:2])
+    ctx.close()
+    ctx, pg, errs, calls = billing(dict(base))
+    pg.goto(WEB + '?pro=cancel'); pg.wait_for_timeout(2500)
+    check('?pro=… is removed from the address after returning', 'pro=' not in pg.url)
+    ctx.close()
+    ctx, pg, errs, calls = billing(dict(base, enforce=True))
+    pg.goto(WEB); pg.wait_for_timeout(2500); hub_tools(pg)
+    pg.locator('#proB .hub button:has(.pbadge)').first.click(); pg.wait_for_timeout(500)
+    check('locked PRO tool opens the Pro page when the switch is on', pg.is_visible('.pbBuy'))
+    check('free trial button offered when enforcing', pg.is_visible('.pbBuy [data-act=trial]'))
+    pg.evaluate('closePro()'); hub_tools(pg); pg.click('[data-hub=hook]'); pg.wait_for_timeout(500)
+    check('free tools stay open when enforcing', not pg.is_visible('.pbBuy'))
+    ctx.close()
+    ctx, pg, errs, calls = billing(dict(base, enforce=True, configured=False))
+    pg.goto(WEB); pg.wait_for_timeout(2500); hub_tools(pg)
+    pg.locator('#proB .hub button:has(.pbadge)').first.click(); pg.wait_for_timeout(500)
+    check('nothing is locked while payments are not configured', not pg.is_visible('.pbBuy') and not pg.is_visible('#pwGo'))
+    ctx.close()
+
     print('Mobile (iPhone size)')
     ev = []; ctx, pg, errs = new_page(b, ev, vp=(390, 844), mobile=True)
     pg.goto(WEB); pg.wait_for_timeout(2500)
