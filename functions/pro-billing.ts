@@ -75,8 +75,8 @@ Deno.serve(async (req) => {
   try {
     const body = await req.json().catch(() => ({}));
     const cfg = await config();
-    const configured = SK.startsWith('sk_') && cfg.payments_open !== false;
-    const base = { configured, test: SK.startsWith('sk_test_'), enforce: !!cfg.enforce, trial_days: Number(cfg.trial_days ?? 7), price_month: cfg.price_month ?? 49, price_year: cfg.price_year ?? 490 };
+    const configured = /^(sk|rk)_(live|test)_/.test(SK) && cfg.payments_open !== false;
+    const base = { configured, test: /^(sk|rk)_test_/.test(SK), enforce: !!cfg.enforce, trial_days: Number(cfg.trial_days ?? 7), price_month: cfg.price_month ?? 49, price_year: cfg.price_year ?? 490 };
     const u = await me(req);
     if (body.action === 'config') return json(req, base);
     if (!u?.id) return json(req, { ...base, error: 'login' }, 401);

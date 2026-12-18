@@ -66,7 +66,7 @@ Deno.serve(async (req) => {
     const o = ev.data?.object || {};
     if (ev.type === 'checkout.session.completed' || ev.type === 'checkout.session.async_payment_succeeded') {
       const uid = o.client_reference_id || o.metadata?.user_id; const plan = o.metadata?.plan;
-      if (!uid) throw new Error('no user on session');
+      if (!uid) { console.log('stripe event without KatWai user, skipped', ev.type, ev.id); return ok({ received: true, skipped: 'no_user' }); }
       if (o.mode === 'payment') {
         if (o.payment_status !== 'paid') return ok({ received: true, waiting: o.payment_status });
         const cur = await get(uid); const from = Math.max(Date.now(), cur?.pro_until ? new Date(cur.pro_until).getTime() : 0);
